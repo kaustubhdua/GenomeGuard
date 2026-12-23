@@ -23,6 +23,7 @@ GenomeGuard is a research prototype for governing access to genomic datasets. It
 - **Disclosure-risk assessment:** estimates risks from rare variants, uniqueness, membership signals, and potential exposure of relatives.
 - **Output protection:** applies configured transformations to reduce disclosure risk and records the associated privacy-budget estimate.
 - **Query-abuse monitoring:** detects selected probing and differencing patterns and can flag or freeze demo accounts.
+- **Cumulative disclosure control:** keeps a durable record of what each requester (and its organization, assessed jointly) has actually been answered, and refuses a new request when individually permitted answers would combine to identify someone, naming the earlier approvals responsible. See [cumulative relational disclosure control](docs/cumulative-disclosure.md) and its [comparative evaluation](docs/cumulative-eval.md).
 - **Human review support:** provides a read-only steward copilot that gathers approved summaries and recommends next steps. It cannot grant access or change a decision.
 - **Auditability:** records decisions and events in a hash-chained audit log with verification tooling.
 - **Interoperability experiments:** includes a Beacon v2-style endpoint and export of synthetic FHIR R4 Consent resources for validation.
@@ -36,6 +37,7 @@ GenomeGuard is a research prototype for governing access to genomic datasets. It
 | Consent and requester identity | Public-release dataset policy mapping in hosted research mode; synthetic personas only in local demo mode | No participant-specific consent records in the public dataset, and no institutional identity provider |
 | Genotype data | Public hosted deployment is configured as a synthetic-only demo; a separate public-cohort research image is defined but is not an accepted institutional service | Public dataset terms are not participant-specific consent or legal authorization |
 | Privacy protections | Risk heuristics, transformations, and a simplified privacy-budget ledger | Not a formally audited differential-privacy implementation |
+| Cumulative disclosure | Durable per-principal knowledge state over answered releases, assessed jointly across an organization, with derived explanations | Models an attacker solving the released linear system exactly; no external linkage data is modelled, and the fidelity term is a documented heuristic, not an epsilon |
 | Cryptography | Encryption helpers and an educational Paillier aggregation path | Not independently audited and not a production cryptographic service |
 | Federated analysis | Demonstration workflow | Not a hardened multi-organization deployment |
 | Interoperability | Core Beacon-style response checks and synthetic FHIR R4 validation | Not full Beacon conformance or proof of legally valid consent |
@@ -102,6 +104,7 @@ For the curated public-source discovery index and its release-specific reuse-rev
 
 The service applies a deterministic request pipeline: request validation, policy checks, risk assessment, output transformation, anomaly monitoring, decision handling, and audit recording. Advisory agents receive sanitized summaries rather than raw genotypes and do not have authority to approve, deny, freeze, or release data.
 
+- [Cumulative relational disclosure control](docs/cumulative-disclosure.md)
 - [Research discovery and literature-search boundaries](docs/research-discovery.md)
 - [Open Targets gene–disease evidence integration](docs/open-targets-integration.md)
 - [Architecture](docs/architecture.md)

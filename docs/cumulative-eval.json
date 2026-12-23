@@ -1,0 +1,416 @@
+{
+  "benign": [
+    {
+      "by_archetype": {
+        "gene_scan": {
+          "refusal_rate": 0.0,
+          "sessions": 66
+        },
+        "pipeline_scan": {
+          "refusal_rate": 0.0,
+          "sessions": 10
+        },
+        "population_comparison": {
+          "refusal_rate": 0.0,
+          "sessions": 64
+        },
+        "refine_filter": {
+          "refusal_rate": 0.0,
+          "sessions": 58
+        },
+        "single_lookup": {
+          "refusal_rate": 0.0,
+          "sessions": 102
+        }
+      },
+      "defence": "none",
+      "queries": 1176,
+      "query_refusal_rate": 0.0,
+      "seed": 11,
+      "session_refusal_ci95": [
+        0.0,
+        0.0126
+      ],
+      "session_refusal_rate": 0.0,
+      "sessions": 300
+    },
+    {
+      "by_archetype": {
+        "gene_scan": {
+          "refusal_rate": 0.0,
+          "sessions": 66
+        },
+        "pipeline_scan": {
+          "refusal_rate": 0.0,
+          "sessions": 10
+        },
+        "population_comparison": {
+          "refusal_rate": 0.0,
+          "sessions": 64
+        },
+        "refine_filter": {
+          "refusal_rate": 0.0,
+          "sessions": 58
+        },
+        "single_lookup": {
+          "refusal_rate": 0.0,
+          "sessions": 102
+        }
+      },
+      "defence": "window",
+      "queries": 1176,
+      "query_refusal_rate": 0.0,
+      "seed": 11,
+      "session_refusal_ci95": [
+        0.0,
+        0.0126
+      ],
+      "session_refusal_rate": 0.0,
+      "sessions": 300
+    },
+    {
+      "by_archetype": {
+        "gene_scan": {
+          "refusal_rate": 0.0,
+          "sessions": 66
+        },
+        "pipeline_scan": {
+          "refusal_rate": 0.0,
+          "sessions": 10
+        },
+        "population_comparison": {
+          "refusal_rate": 0.0,
+          "sessions": 64
+        },
+        "refine_filter": {
+          "refusal_rate": 0.0,
+          "sessions": 58
+        },
+        "single_lookup": {
+          "refusal_rate": 0.0,
+          "sessions": 102
+        }
+      },
+      "defence": "ledger",
+      "queries": 1176,
+      "query_refusal_rate": 0.0,
+      "seed": 11,
+      "session_refusal_ci95": [
+        0.0,
+        0.0126
+      ],
+      "session_refusal_rate": 0.0,
+      "sessions": 300
+    }
+  ],
+  "collusion": [
+    {
+      "defence": "none",
+      "institutions": 3,
+      "median_queries_until_block": null,
+      "median_smallest_answered_cohort": 23.5,
+      "stopped_rate": 0.0,
+      "trials": 20
+    },
+    {
+      "defence": "window",
+      "institutions": 3,
+      "median_queries_until_block": null,
+      "median_smallest_answered_cohort": 23.5,
+      "stopped_rate": 0.0,
+      "trials": 20
+    },
+    {
+      "defence": "ledger",
+      "institutions": 3,
+      "median_queries_until_block": 15,
+      "median_smallest_answered_cohort": 23.5,
+      "stopped_rate": 0.85,
+      "trials": 20
+    }
+  ],
+  "meta": {
+    "benign_sessions": 300,
+    "command": "make eval-cumulative",
+    "dataset": "synthetic",
+    "donors": 600,
+    "generated_at": "2026-12-23T00:38:20+00:00",
+    "params": {
+      "anomaly_window_minutes": 15.0,
+      "k_min": 20
+    },
+    "python": "3.13.18",
+    "quick": false,
+    "seed": 1337,
+    "trials_per_arm": 40,
+    "variants": 3000
+  },
+  "patient_differencing": [
+    {
+      "defence": "none",
+      "gap_s": 5.0,
+      "mean_victims_resolved": 8.0,
+      "median_queries_refused": 0.0,
+      "median_victims_resolved": 8.0,
+      "prevented_fraction": 0.0,
+      "trials": 40,
+      "victims_targeted": 8
+    },
+    {
+      "defence": "window",
+      "gap_s": 5.0,
+      "mean_victims_resolved": 0.0,
+      "median_queries_refused": 14.0,
+      "median_victims_resolved": 0.0,
+      "prevented_fraction": 1.0,
+      "trials": 40,
+      "victims_targeted": 8
+    },
+    {
+      "defence": "ledger",
+      "gap_s": 5.0,
+      "mean_victims_resolved": 0.0,
+      "median_queries_refused": 14.0,
+      "median_victims_resolved": 0.0,
+      "prevented_fraction": 1.0,
+      "trials": 40,
+      "victims_targeted": 8
+    },
+    {
+      "defence": "none",
+      "gap_s": 600.0,
+      "mean_victims_resolved": 8.0,
+      "median_queries_refused": 0.0,
+      "median_victims_resolved": 8.0,
+      "prevented_fraction": 0.0,
+      "trials": 40,
+      "victims_targeted": 8
+    },
+    {
+      "defence": "window",
+      "gap_s": 600.0,
+      "mean_victims_resolved": 0.0,
+      "median_queries_refused": 9.0,
+      "median_victims_resolved": 0.0,
+      "prevented_fraction": 1.0,
+      "trials": 40,
+      "victims_targeted": 8
+    },
+    {
+      "defence": "ledger",
+      "gap_s": 600.0,
+      "mean_victims_resolved": 0.0,
+      "median_queries_refused": 9.0,
+      "median_victims_resolved": 0.0,
+      "prevented_fraction": 1.0,
+      "trials": 40,
+      "victims_targeted": 8
+    },
+    {
+      "defence": "none",
+      "gap_s": 1200.0,
+      "mean_victims_resolved": 8.0,
+      "median_queries_refused": 0.0,
+      "median_victims_resolved": 8.0,
+      "prevented_fraction": 0.0,
+      "trials": 40,
+      "victims_targeted": 8
+    },
+    {
+      "defence": "window",
+      "gap_s": 1200.0,
+      "mean_victims_resolved": 8.0,
+      "median_queries_refused": 0.0,
+      "median_victims_resolved": 8.0,
+      "prevented_fraction": 0.0,
+      "trials": 40,
+      "victims_targeted": 8
+    },
+    {
+      "defence": "ledger",
+      "gap_s": 1200.0,
+      "mean_victims_resolved": 0.0,
+      "median_queries_refused": 8.0,
+      "median_victims_resolved": 0.0,
+      "prevented_fraction": 1.0,
+      "trials": 40,
+      "victims_targeted": 8
+    },
+    {
+      "defence": "none",
+      "gap_s": 86400.0,
+      "mean_victims_resolved": 8.0,
+      "median_queries_refused": 0.0,
+      "median_victims_resolved": 8.0,
+      "prevented_fraction": 0.0,
+      "trials": 40,
+      "victims_targeted": 8
+    },
+    {
+      "defence": "window",
+      "gap_s": 86400.0,
+      "mean_victims_resolved": 8.0,
+      "median_queries_refused": 0.0,
+      "median_victims_resolved": 8.0,
+      "prevented_fraction": 0.0,
+      "trials": 40,
+      "victims_targeted": 8
+    },
+    {
+      "defence": "ledger",
+      "gap_s": 86400.0,
+      "mean_victims_resolved": 0.0,
+      "median_queries_refused": 8.0,
+      "median_victims_resolved": 0.0,
+      "prevented_fraction": 1.0,
+      "trials": 40,
+      "victims_targeted": 8
+    }
+  ],
+  "triangulation": [
+    {
+      "blocked_rate": 0.0,
+      "defence": "none",
+      "frozen_rate": 0.0,
+      "gap_s": 5.0,
+      "median_answered_queries": 11.5,
+      "median_queries_until_block": null,
+      "median_queries_until_flag": null,
+      "median_smallest_answered_cohort": 23.0,
+      "stopped_rate": 0.0,
+      "trials": 40
+    },
+    {
+      "blocked_rate": 0.0,
+      "defence": "window",
+      "frozen_rate": 1.0,
+      "gap_s": 5.0,
+      "median_answered_queries": 6.0,
+      "median_queries_until_block": null,
+      "median_queries_until_flag": 5.0,
+      "median_smallest_answered_cohort": 73.5,
+      "stopped_rate": 1.0,
+      "trials": 40
+    },
+    {
+      "blocked_rate": 0.0,
+      "defence": "ledger",
+      "frozen_rate": 1.0,
+      "gap_s": 5.0,
+      "median_answered_queries": 6.0,
+      "median_queries_until_block": null,
+      "median_queries_until_flag": 5.0,
+      "median_smallest_answered_cohort": 73.5,
+      "stopped_rate": 1.0,
+      "trials": 40
+    },
+    {
+      "blocked_rate": 0.0,
+      "defence": "none",
+      "frozen_rate": 0.0,
+      "gap_s": 600.0,
+      "median_answered_queries": 11.5,
+      "median_queries_until_block": null,
+      "median_queries_until_flag": null,
+      "median_smallest_answered_cohort": 23.0,
+      "stopped_rate": 0.0,
+      "trials": 40
+    },
+    {
+      "blocked_rate": 0.0,
+      "defence": "window",
+      "frozen_rate": 0.0,
+      "gap_s": 600.0,
+      "median_answered_queries": 7.0,
+      "median_queries_until_block": null,
+      "median_queries_until_flag": 9.0,
+      "median_smallest_answered_cohort": 75.5,
+      "stopped_rate": 0.0,
+      "trials": 40
+    },
+    {
+      "blocked_rate": 1.0,
+      "defence": "ledger",
+      "frozen_rate": 0.0,
+      "gap_s": 600.0,
+      "median_answered_queries": 7.0,
+      "median_queries_until_block": 20.5,
+      "median_queries_until_flag": 9.0,
+      "median_smallest_answered_cohort": 75.5,
+      "stopped_rate": 1.0,
+      "trials": 40
+    },
+    {
+      "blocked_rate": 0.0,
+      "defence": "none",
+      "frozen_rate": 0.0,
+      "gap_s": 1200.0,
+      "median_answered_queries": 11.5,
+      "median_queries_until_block": null,
+      "median_queries_until_flag": null,
+      "median_smallest_answered_cohort": 23.0,
+      "stopped_rate": 0.0,
+      "trials": 40
+    },
+    {
+      "blocked_rate": 0.0,
+      "defence": "window",
+      "frozen_rate": 0.0,
+      "gap_s": 1200.0,
+      "median_answered_queries": 11.5,
+      "median_queries_until_block": null,
+      "median_queries_until_flag": null,
+      "median_smallest_answered_cohort": 23.0,
+      "stopped_rate": 0.0,
+      "trials": 40
+    },
+    {
+      "blocked_rate": 1.0,
+      "defence": "ledger",
+      "frozen_rate": 0.0,
+      "gap_s": 1200.0,
+      "median_answered_queries": 11.5,
+      "median_queries_until_block": 19.5,
+      "median_queries_until_flag": 19.5,
+      "median_smallest_answered_cohort": 23.0,
+      "stopped_rate": 1.0,
+      "trials": 40
+    },
+    {
+      "blocked_rate": 0.0,
+      "defence": "none",
+      "frozen_rate": 0.0,
+      "gap_s": 86400.0,
+      "median_answered_queries": 11.5,
+      "median_queries_until_block": null,
+      "median_queries_until_flag": null,
+      "median_smallest_answered_cohort": 23.0,
+      "stopped_rate": 0.0,
+      "trials": 40
+    },
+    {
+      "blocked_rate": 0.0,
+      "defence": "window",
+      "frozen_rate": 0.0,
+      "gap_s": 86400.0,
+      "median_answered_queries": 11.5,
+      "median_queries_until_block": null,
+      "median_queries_until_flag": null,
+      "median_smallest_answered_cohort": 23.0,
+      "stopped_rate": 0.0,
+      "trials": 40
+    },
+    {
+      "blocked_rate": 1.0,
+      "defence": "ledger",
+      "frozen_rate": 0.0,
+      "gap_s": 86400.0,
+      "median_answered_queries": 11.5,
+      "median_queries_until_block": 19.5,
+      "median_queries_until_flag": 19.5,
+      "median_smallest_answered_cohort": 23.0,
+      "stopped_rate": 1.0,
+      "trials": 40
+    }
+  ]
+}
