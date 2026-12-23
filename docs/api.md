@@ -31,6 +31,7 @@ Auth: institution-bound requesters use `Authorization: Bearer`; non-demo API-key
 | POST | `/requests/{id:int}/copilot` | Steward copilot: a read-only, tool-using agent investigates one request and gives an advisory recommendation (?refresh=true to rerun) | admin |
 | GET | `/requests/{id:int}/exposure` | Family-exposure graph (simulated model); steward-only because it describes withheld variants and registry relatives | admin |
 | GET | `/demo/relational-scenario` | Scripted two-institution cumulative-disclosure walkthrough on an isolated synthetic cohort (?refresh=true to rerun) | admin |
+| POST | `/twin` | Build a synthetic stand-in cohort and measure its utility and residual risk | admin |
 | GET | `/permissions` | Research permissions and their remaining life (?requester_id= to filter) | admin |
 | POST | `/permissions` | Issue a purpose-bound research permission that expires | admin |
 | POST | `/permissions/{permission_id:str}/revoke` | Revoke a research permission and withdraw approvals awaiting release | admin |
