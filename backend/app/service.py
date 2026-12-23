@@ -41,6 +41,12 @@ from app.core.anomaly import AnomalyConfig, AnomalyMonitor, QueryEvent
 from app.core.audit_chain import AuditChain, jsonable
 from app.core.consent import DUO_REFERENCE, RESEARCH_PURPOSES, ConsentRequest, eligible_cohort
 from app.core.dataset import Dataset
+from app.core.disclosure import (
+    DisclosureConfig,
+    DisclosureLedger,
+    coalition_of,
+    measurement_from_release,
+)
 from app.core.params import DATA_LEVELS, DEFAULT, Params
 from app.core.transform import TransformPlan, materialize, run_ladder
 from app.store import AuditStore, Store, now_iso
@@ -123,12 +129,49 @@ class GenomeGuardService:
         self.admin_hash = hash_key(admin_key)
         self.audit = AuditChain(AuditStore(store), allow_tamper=allow_tamper)
         self.monitor = AnomalyMonitor(AnomalyConfig.from_params(p))
+        # Unlike the window monitor, the disclosure firewall's state is durable: it is reloaded
+        # here so that restarting the process does not hand a patient requester a clean slate.
+        self.disclosure = DisclosureLedger(ds, DisclosureConfig.from_params(p), p)
+        self._load_disclosure_state()
         self.team = AgentTeam(llm or LLM(None, "template"), llm_roles)
         self.timeline: dict[int, list[dict]] = {}
         self._copilot_cache: dict[tuple, dict] = {}
         for r in store.requesters():
             if r["frozen_at"]:
                 self.monitor.freeze(r["id"])
+
+    def _coalition(self, requester: dict) -> list[str]:
+        """Principal keys to assess this requester against.
+
+        A requester's own history always counts. When the requester belongs to an organization, the
+        histories of that organization's other requesters count too: colleagues can pool the
+        answers they were each given, so assessing accounts in isolation would miss exactly the
+        coordination the firewall exists to catch. Requesters with no organization are assessed
+        alone rather than being lumped together, which would invent a coalition that is not there.
+        """
+        rid = int(requester["id"])
+        org = requester.get("organization_id")
+        if not org:
+            return coalition_of([rid])
+        lookup = getattr(self.store, "requester_ids_in_organization", None)
+        if lookup is None:
+            return coalition_of([rid])
+        try:
+            peers = lookup(str(org))
+        except Exception:  # noqa: BLE001 - never fail a request over coalition lookup
+            peers = []
+        return coalition_of({rid, *peers})
+
+    def _load_disclosure_state(self) -> None:
+        reader = getattr(self.store, "disclosure_measurements", None)
+        if reader is None:
+            return
+        try:
+            stored = reader(self.dataset_id)
+        except Exception:  # noqa: BLE001 - a missing table must not stop the service starting
+            return
+        self.disclosure.load_json({
+            key: {"principal": key, "measurements": rows} for key, rows in stored.items()})
 
     # ================================================================== auth / requesters
     def authenticate(self, key: str | None) -> dict | None:
@@ -389,7 +432,7 @@ class GenomeGuardService:
         hist = self._history(rid)
 
         def finish(outcome, reasons, *, elig=None, ladder=None, assess=None, needs_human=False,
-                   private=None, release=None, status=None) -> dict:
+                   private=None, release=None, status=None, disclosure=None) -> dict:
             facts = self._facts(requester, clean, outcome, reasons, elig, ladder, assess, hist)
             facts["agent_recommendation"] = self._advice(requester, outcome, hist, assess)
             text = self._agent("explainer", facts)
@@ -406,6 +449,10 @@ class GenomeGuardService:
             risk = {"consent": elig.counts_only() if elig else {},
                     "assessment": ladder.risk_after if ladder else {},
                     "before": ladder.risk_before if ladder else {}}
+            if disclosure is not None:
+                # Requester-safe projection only: the full assessment (donor ids, relatives and
+                # the witness naming earlier queries) is steward-only and lives in `private`.
+                risk["cumulative_disclosure"] = disclosure.to_public_json()
             self.store.save_decision(req_id, {
                 "outcome": outcome, "reasons": reasons, "risk": risk, "transform": transform,
                 "explanation": text, "needs_human": needs_human, "private": private,
@@ -475,6 +522,18 @@ class GenomeGuardService:
         if a.action != "ok":
             self._alert(rid, a, req_id)
 
+        # -- cumulative disclosure firewall -----------------------------------------------
+        # The monitor above judges the last 15 minutes of behaviour. This judges what the
+        # requester (and its coalition) has been told over the lifetime of its access, which is
+        # what a patient or coordinated requester exploits.
+        candidate = measurement_from_release(
+            f"request:{req_id}", elig.donor_ids, ladder.plan.variant_idx, ladder.plan.level,
+            bin_width=ladder.plan.bin_width, epsilon=ladder.plan.epsilon, ts=now, p=self.p)
+        disc = self.disclosure.assess(self._coalition(requester), candidate)
+        self.audit.append("system:disclosure", "disclosure.assessed",
+                          {"request_id": req_id, **disc.to_audit_json()})
+        kw["disclosure"] = disc
+
         private = {"kind": "release", "plan": {
             "level": ladder.plan.level, "variant_idx": list(ladder.plan.variant_idx),
             "bin_width": ladder.plan.bin_width, "epsilon": ladder.plan.epsilon},
@@ -487,6 +546,18 @@ class GenomeGuardService:
 
         if a.blocked and a.action != "freeze":
             return finish("deny", ["differencing_guard"], **kw)
+        if disc.action == "block":
+            # Individually permitted answers would combine into an identification. Deny, and keep
+            # the derived witness in the private record so a steward can see which earlier
+            # approvals created the risk.
+            return finish("deny", ["cumulative_disclosure_block", *disc.reasons],
+                          private={**private, "kind": "cumulative_disclosure",
+                                   "disclosure": disc.to_json()}, **kw)
+        if disc.action in ("generalize", "delay"):
+            return finish("escalate", ["cumulative_disclosure_review", *disc.reasons],
+                          needs_human=True,
+                          private={**private, "kind": "cumulative_disclosure",
+                                   "disclosure": disc.to_json()}, **kw)
         if a.action == "freeze":
             self.store.set_frozen(rid, True)
             self.audit.append("system:anomaly", "requester.frozen", {
@@ -528,12 +599,29 @@ class GenomeGuardService:
         out["variant_ids"] = [int(v) + 1 for v in plan.variant_idx]
         out["n_donors"] = len(donor_ids)
         out["epsilon_spent"] = eps
+        self._record_disclosure(rid, req_id, donor_ids, plan, eps)
         self._record_donor_access(req_id, rid, donor_ids)
         self.audit.append("system", "release.issued", {
             "request_id": req_id, "level": plan.level, "n_variants": len(plan.variant_idx),
             "n_donors": len(donor_ids), "epsilon": eps,
             "release_sha256": hashlib.sha256(json.dumps(out, sort_keys=True).encode()).hexdigest()})
         return out
+
+    def _record_disclosure(self, rid: int, req_id: int, donor_ids: list[int],
+                           plan: TransformPlan, eps: float) -> None:
+        """Add an ANSWERED release to the cumulative knowledge state, in memory and on disk.
+
+        Only answers are recorded. A denied or held request teaches the requester nothing, so
+        recording it would penalise them for a question they never got an answer to.
+        """
+        m = measurement_from_release(
+            f"request:{req_id}", donor_ids, plan.variant_idx, plan.level,
+            bin_width=plan.bin_width, epsilon=plan.epsilon or (eps or None),
+            ts=self.clock(), p=self.p)
+        self.disclosure.record(str(rid), m)
+        writer = getattr(self.store, "add_disclosure_measurement", None)
+        if writer is not None:
+            writer(rid, self.dataset_id, m.to_json())
 
     # ------------------------------------------------------------------ monitor plumbing
     def _record_timeline(self, rid: int, now: float, a, cohort_n: int) -> None:

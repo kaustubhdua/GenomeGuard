@@ -317,6 +317,45 @@ class DisclosureAssessment:
             ),
         }
 
+    def to_audit_json(self) -> dict:
+        """The hash-chained audit view: the numbers a reviewer needs, with no donor identifiers.
+
+        The audit log is readable by every steward and is exported in evidence packs, so it carries
+        no donor ids. `witness` holds request references, which identify queries rather than
+        people, and is what makes a recorded decision reconstructable.
+        """
+        return {
+            "action": self.action,
+            "reasons": list(self.reasons),
+            "max_resolution": round(self.max_resolution, 4),
+            "prior_max_resolution": round(self.prior_max_resolution, 4),
+            "subjects_affected": len(self.crossings),
+            "relatives_affected": len(self.relatives),
+            "witness": list(self.witness),
+            "measurements_considered": self.measurements_considered,
+        }
+
+    def to_public_json(self) -> dict:
+        """The requester-facing view: why their request was restricted, and nothing more.
+
+        Telling a requester WHICH donors their queries resolve, or which relatives that exposes,
+        would hand them precisely the identification the firewall just refused -- and naming the
+        earlier queries of a coalition partner would leak that partner's activity. So this view
+        carries the decision, the reasons and counts only: no donor identifiers, no relationships,
+        no resolution figures and no witness. The full assessment goes to the steward record.
+        """
+        return {
+            "action": self.action,
+            "reasons": list(self.reasons),
+            "subjects_affected": len(self.crossings),
+            "relatives_affected": len(self.relatives),
+            "prior_disclosures_considered": self.measurements_considered,
+            "explanation": (
+                "This request was assessed against what has already been released to you. "
+                "Details of who would be affected are available to a data steward only."
+            ),
+        }
+
 
 class DisclosureLedger:
     """Lifetime cumulative disclosure state, keyed by principal.
