@@ -29,8 +29,8 @@ from playwright.sync_api import sync_playwright
 
 PAGES = ["#/overview", "#/requests", "#/request/1", "#/family/1", "#/anomalies", "#/audit",
          "#/datasets", "#/chromosomes", "#/variants", "#/sources", "#/research", "#/dataset-qc",
-         "#/donor", "#/redteam", "#/federated", "#/scenario"]
-STEWARD_ONLY_PAGES = {"#/family/1", "#/anomalies", "#/audit", "#/dataset-qc", "#/scenario"}
+         "#/donor", "#/redteam", "#/federated", "#/scenario", "#/twin"]
+STEWARD_ONLY_PAGES = {"#/family/1", "#/anomalies", "#/audit", "#/dataset-qc", "#/scenario", "#/twin"}
 PUBLIC_PAGES = [route for route in PAGES if route not in STEWARD_ONLY_PAGES]
 
 QC_VCF_HEADER = """##fileformat=VCFv4.2

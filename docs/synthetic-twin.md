@@ -168,6 +168,17 @@ the report names how closely the twin tracks real people, which is steward infor
 - **Generating a twin is audited** with its configuration, cohort size and measured risk — and with
   a donor count rather than donor ids.
 
+### The page
+
+`#/twin`, steward-only, under Steward Review. It exists to stop a steward reading "synthetic" as
+"safe", so utility and risk are given equal weight side by side and the limits are on the page
+rather than behind a link.
+
+> The verdict banner originally took its colour from the memorisation grade alone, which put a
+> green "no memorisation found" over a membership AUC of 0.87 — precisely the misreading the page
+> is for. It now reads both signals, and a twin that discloses cohort membership is never shown as
+> clear.
+
 ## 7. Limits
 
 Every report carries its own `limits`, never empty, and no output calls a twin anonymous or safe —
