@@ -1,7 +1,7 @@
 PY ?= .venv/bin/python
 PIP ?= .venv/bin/pip
 
-.PHONY: setup seed run test eval eval-smoke eval-cumulative eval-cumulative-smoke eval-twin eval-twin-smoke demo lint fetch-real real-trios eval-real fetch-duo federated bench ui-smoke non-demo-ui-smoke live-ui-smoke deploy-smoke demo-relational
+.PHONY: setup seed run test eval eval-smoke eval-cumulative eval-cumulative-smoke eval-twin eval-twin-smoke eval-arms eval-arms-smoke demo lint fetch-real real-trios eval-real fetch-duo federated bench ui-smoke non-demo-ui-smoke live-ui-smoke deploy-smoke demo-relational
 
 setup:
 	python3 -m venv .venv
@@ -41,6 +41,14 @@ eval-twin:
 
 eval-twin-smoke:
 	PYTHONPATH=backend $(PY) -m redteam.run_twin_eval --quick
+
+# Phase 4: role-based access control, per-query checks, the window monitor and the cumulative
+# firewall on one workload. Exits non-zero if RBAC stops leaking or the firewall starts.
+eval-arms:
+	PYTHONPATH=backend $(PY) -m redteam.run_arms_eval
+
+eval-arms-smoke:
+	PYTHONPATH=backend $(PY) -m redteam.run_arms_eval --quick
 
 # End-to-end sample workflow. Starts a throwaway server on a fresh database and checks each step.
 demo:
