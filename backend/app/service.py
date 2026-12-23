@@ -24,8 +24,9 @@ import hashlib
 import hmac
 import json
 import re
+import secrets
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
 from functools import wraps
@@ -48,6 +49,12 @@ from app.core.disclosure import (
     measurement_from_release,
 )
 from app.core.params import DATA_LEVELS, DEFAULT, Params
+from app.core.permission import (
+    PermissionDecision,
+    ResearchPermission,
+    authorize,
+    new_permission,
+)
 from app.core.transform import TransformPlan, materialize, run_ladder
 from app.store import AuditStore, Store, now_iso
 
@@ -119,12 +126,21 @@ class GenomeGuardService:
                  llm: LLM | None = None, llm_roles: set[str] | None = None,
                  allow_tamper: bool = False, admin_key: str = "demo-admin-key",
                  release_enabled: bool = True, demo_mode: bool = False,
+                 permissions_required: bool = False,
+                 approval_ttl_seconds: float = 7 * 24 * 3600.0,
                  clock: Callable[[], float] = time.time) -> None:
         self.store, self.ds, self.p, self.clock = store, ds, p, clock
         self.demo_mode = demo_mode
         self.master = master
         self.dataset_id = ds.dataset_id
         self.release_enabled = release_enabled
+        # When permissions are required, a request with no covering grant is denied. When they are
+        # not, a requester that HAS grants is still held to them: a permission narrows and never
+        # widens, so issuing one always means something, while absence only bites when required.
+        self.permissions_required = permissions_required
+        # A steward approval is itself perishable. Without this, an approval could sit in
+        # `approved_pending_release` indefinitely and be cashed in months later.
+        self.approval_ttl_seconds = float(approval_ttl_seconds)
         self.provenance: dict = {}
         self.admin_hash = hash_key(admin_key)
         self.audit = AuditChain(AuditStore(store), allow_tamper=allow_tamper)
@@ -139,6 +155,122 @@ class GenomeGuardService:
         for r in store.requesters():
             if r["frozen_at"]:
                 self.monitor.freeze(r["id"])
+
+    # ================================================= self-expiring research permissions
+    def _permissions(self, rid: int) -> list[ResearchPermission]:
+        try:
+            return [ResearchPermission.from_json(row)
+                    for row in self.store.research_permissions(rid)]
+        except Exception:  # a store without the table must not break request handling
+            return []
+
+    def _versions(self) -> tuple[str, str]:
+        """The dataset and consent-policy versions a grant is pinned against."""
+        dataset_version = self.provenance.get("source_vcf_sha256") or self.dataset_id
+        policy_version = (self.provenance.get("consent_policy_source_sha256")
+                          or self.provenance.get("consent_records_sha256")
+                          or self.provenance.get("consent_basis", "unknown"))
+        return dataset_version, policy_version
+
+    def _authorize(self, rid: int, clean: dict, now: float,
+                   epsilon: float = 0.0) -> PermissionDecision | None:
+        """Check the request against this requester's grants, or None when none apply."""
+        perms = self._permissions(rid)
+        if not perms and not self.permissions_required:
+            return None
+        dataset_version, policy_version = self._versions()
+        return authorize(perms, clean, now, dataset_version=dataset_version,
+                         policy_version=policy_version, epsilon=epsilon)
+
+    def issue_permission(self, rid: int, issued_by: str, ttl_seconds: float,
+                         purposes: Iterable[str], **scope) -> dict:
+        """Issue a purpose-bound grant that lapses. Steward action; terms are never edited."""
+        if not self.store.requester(rid):
+            raise ServiceError(404, "not_found", "no such requester")
+        now = self.clock()
+        pin = scope.pop("pin_versions", False)
+        if pin:
+            dataset_version, policy_version = self._versions()
+            scope.setdefault("dataset_version", dataset_version)
+            scope.setdefault("policy_version", policy_version)
+        try:
+            perm = new_permission(
+                permission_id=f"perm_{secrets.token_urlsafe(9)}", requester_id=rid,
+                issued_by=issued_by, issued_at=now, ttl_seconds=float(ttl_seconds),
+                purposes=purposes, **scope)
+        except (ValueError, TypeError) as exc:
+            raise ServiceError(422, "invalid_permission", str(exc)) from exc
+        self.store.add_research_permission(perm.to_json())
+        self.audit.append(issued_by, "permission.issued", {
+            "permission_id": perm.permission_id, "requester_id": rid,
+            "expires_at": perm.expires_at, "purposes": sorted(perm.purposes),
+            "max_data_level": perm.max_data_level, "max_epsilon": perm.max_epsilon})
+        return perm.to_json(now=now)
+
+    def revoke_permission(self, permission_id: str, revoked_by: str, reason: str = "") -> dict:
+        """Revoke a grant and propagate it to approvals that have not yet been released.
+
+        Revocation that only affected future requests would leave the dangerous case untouched:
+        an approval already granted and waiting to be cashed in.
+        """
+        held = {p["permission_id"]: p for p in self.store.research_permissions()}
+        if permission_id not in held:
+            raise ServiceError(404, "not_found", "no such research permission")
+        now = self.clock()
+        if not self.store.revoke_research_permission(permission_id, now, revoked_by, reason):
+            raise ServiceError(409, "already_revoked", "this permission is already revoked")
+        rid = int(held[permission_id]["requester_id"])
+        self.audit.append(revoked_by, "permission.revoked", {
+            "permission_id": permission_id, "requester_id": rid, "reason": reason})
+        swept = self._sweep_pending_releases(rid, revoked_by, permission_id)
+        perm = ResearchPermission.from_json(
+            {**held[permission_id], "revoked_at": now, "revoked_by": revoked_by,
+             "revocation_reason": reason})
+        return {**perm.to_json(now=now), "approvals_withdrawn": swept}
+
+    def _sweep_pending_releases(self, rid: int, actor: str, permission_id: str) -> list[int]:
+        """Block approvals awaiting release that this requester can no longer justify."""
+        swept: list[int] = []
+        now = self.clock()
+        for d in self.store.decisions(rid):
+            if d.get("status") != "approved_pending_release":
+                continue
+            req_id = int(d["id"])
+            # Re-authorize against what is left. Another live grant may still cover the request,
+            # in which case the approval stands: revoking one permission is not a blanket stop.
+            decision = self._authorize(rid, d["request"], now)
+            if decision is not None and decision.allowed:
+                continue
+            self.store.update_decision(req_id, outcome="deny", needs_human=0,
+                                       reasons=["research_permission_revoked"])
+            self.store.set_request_status(req_id, "release_blocked")
+            self.audit.append(actor, "release.blocked", {
+                "request_id": req_id, "reason": "research_permission_revoked",
+                "permission_id": permission_id})
+            swept.append(req_id)
+        return swept
+
+    def _charge_permission(self, rid: int, req_id: int, eps: float) -> None:
+        """Draw an answered release down against the grant that authorised it.
+
+        Only the grant the request was authorised under is charged, so a requester cannot spend
+        one permission's allowance and have it silently come out of another.
+        """
+        try:
+            decision = self._authorize(rid, self.store.decision(req_id)["request"], self.clock())
+            if decision is None or not decision.allowed or not decision.permission_id:
+                return
+            total = self.store.charge_permission_epsilon(decision.permission_id, eps)
+            self.audit.append("system:permission", "permission.epsilon_charged", {
+                "request_id": req_id, "permission_id": decision.permission_id,
+                "epsilon": eps, "epsilon_spent": round(total, 6)})
+        except Exception:  # charging must never fail an already-authorised release
+            return
+
+    def permissions(self, rid: int | None = None) -> list[dict]:
+        now = self.clock()
+        return [ResearchPermission.from_json(row).to_json(now=now)
+                for row in self.store.research_permissions(rid)]
 
     def _coalition(self, requester: dict) -> list[str]:
         """Principal keys to assess this requester against.
@@ -430,6 +562,7 @@ class GenomeGuardService:
             "data_level": clean["data_level"], "commercial_use_declared": clean["is_commercial"],
             "tier": tier, "cohort_filter": clean["cohort_filter"]})
         hist = self._history(rid)
+        perm_decision = self._authorize(rid, clean, now)
 
         def finish(outcome, reasons, *, elig=None, ladder=None, assess=None, needs_human=False,
                    private=None, release=None, status=None, disclosure=None) -> dict:
@@ -472,6 +605,16 @@ class GenomeGuardService:
             finish("deny", ["requester_frozen"])
             raise ServiceError(403, "requester_frozen", "this account is frozen pending human "
                                "review", {"request_id": req_id, "reasons": ["requester_frozen"]})
+
+        # -- research permission ----------------------------------------------------------
+        # An authorization gate, deliberately ahead of consent, risk and the ladder: it answers
+        # whether this requester may ask this kind of question at all, and it is the cheapest
+        # check we have. It never widens what follows.
+        if perm_decision is not None:
+            self.audit.append("system:permission", "permission.checked", {
+                "request_id": req_id, **perm_decision.to_json()})
+            if not perm_decision.allowed:
+                return finish("deny", ["research_permission_denied", perm_decision.reason])
 
         # -- credential tier ------------------------------------------------------------
         level = clean["data_level"]
@@ -595,6 +738,7 @@ class GenomeGuardService:
         assert plan.level != "record", "genotype rows are never returned"
         if eps:
             self._charge(rid, eps)
+            self._charge_permission(rid, req_id, eps)
         out = materialize(self.ds.genotypes, donor_ids, plan, np.random.default_rng(req_id))
         out["variant_ids"] = [int(v) + 1 for v in plan.variant_idx]
         out["n_donors"] = len(donor_ids)
@@ -719,6 +863,18 @@ class GenomeGuardService:
         if (priv.get("dataset_version") != dataset_version
                 or priv.get("policy_version") != policy_version):
             return block("dataset_or_policy_version_changed")
+
+        # An approval is perishable. The version pins above catch the DATA changing underneath a
+        # decision; they cannot catch the decision itself going stale, so an approval that is
+        # never released simply lapses rather than waiting indefinitely to be cashed in.
+        if self.approval_ttl_seconds > 0 and d.get("reviewed_at"):
+            try:
+                approved_at = datetime.fromisoformat(d["reviewed_at"]).timestamp()
+            except (TypeError, ValueError):
+                approved_at = None
+            if approved_at is not None and self.clock() - approved_at > self.approval_ttl_seconds:
+                return block("approval_expired")
+
         rid = d["requester_id"]
         requester = self.store.requester(rid)
         if not requester or rid in self.monitor.frozen:
@@ -728,6 +884,14 @@ class GenomeGuardService:
         if ((r["data_level"] == "record" and tier != "controlled")
                 or (tier == "anonymous" and r["data_level"] not in ("boolean", "count"))):
             return block("credential_insufficient")
+
+        # Re-check the grant as it stands now, not as it stood at approval: this is where an
+        # expiry or a revocation between approval and release actually takes effect.
+        perm_decision = self._authorize(rid, r, self.clock())
+        if perm_decision is not None and not perm_decision.allowed:
+            self.audit.append(f"human:{reviewer}", "permission.checked", {
+                "request_id": req_id, **perm_decision.to_json()})
+            return block(f"research_permission_{perm_decision.reason}")
 
         pop = r["cohort_filter"].get("population")
         # Re-evaluate using demo-only simulated attributes; research mode remains fail-closed.
@@ -1663,7 +1827,9 @@ def bootstrap(settings=None, p: Params = DEFAULT, store: Store | None = None,
     # monitoring, and independent release controls have been verified.
     svc = GenomeGuardService(store, ds, p, master=master, llm=llm, allow_tamper=s.allow_tamper_demo,
                              admin_key=s.admin_api_key, release_enabled=_release_enabled_for_mode(s),
-                             demo_mode=s.demo_mode, **kwargs)
+                             demo_mode=s.demo_mode,
+                             permissions_required=s.permissions_required,
+                             approval_ttl_seconds=s.approval_ttl_seconds, **kwargs)
     if stored_meta.get("provenance_unknown"):
         kind = "unknown"
     elif stored_meta.get("genotypes_real") is True:

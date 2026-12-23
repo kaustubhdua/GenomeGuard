@@ -1028,6 +1028,50 @@ def create_app(svc: GenomeGuardService | None = None) -> Starlette:
             return S().exposure(rid)
         return _j(admin_call(request.state.admin_principal, exposure))
 
+    # ---- self-expiring research permissions -----------------------------------------------
+    # Issuing and revoking are steward actions: a requester must never be able to mint, extend
+    # or renew its own grant, so these are admin-only and carry no requester-facing variant.
+    @route("GET", "/permissions", "Research permissions and their remaining life "
+           "(?requester_id= to filter)", "admin")
+    async def list_permissions(request):
+        admin(request)
+        raw = request.query_params.get("requester_id")
+        rid = int(raw) if raw and raw.isdigit() else None
+        return _j({"permissions": admin_call(
+            request.state.admin_principal, S().permissions, rid)})
+
+    @route("POST", "/permissions", "Issue a purpose-bound research permission that expires",
+           "admin")
+    async def issue_permission(request):
+        admin(request)
+        b = await _body(request)
+        try:
+            rid = int(b["requester_id"])
+            ttl = float(b["ttl_seconds"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ServiceError(422, "invalid_permission",
+                               "requester_id and ttl_seconds are required") from exc
+        purposes = b.get("purposes")
+        if not isinstance(purposes, list) or not purposes:
+            raise ServiceError(422, "invalid_permission",
+                               "purposes must be a non-empty JSON list")
+        scope = {k: b[k] for k in (
+            "diseases", "max_data_level", "cohort_ids", "populations", "max_epsilon",
+            "not_before", "organization_id", "note", "pin_versions") if k in b}
+        who = str(b.get("issued_by", "steward"))[:32]
+        return _j(admin_call(request.state.admin_principal, S().issue_permission,
+                             rid, who, ttl, purposes, **scope), 201)
+
+    @route("POST", "/permissions/{permission_id:str}/revoke",
+           "Revoke a research permission and withdraw approvals awaiting release", "admin")
+    async def revoke_permission(request):
+        admin(request)
+        b = await _body(request)
+        who = str(b.get("revoked_by", "steward"))[:32]
+        reason = str(b.get("reason", ""))[:200]
+        return _j(admin_call(request.state.admin_principal, S().revoke_permission,
+                             request.path_params["permission_id"], who, reason))
+
     @route("GET", "/consent/summary", "How many donors would be eligible (counts only)",
            "requester")
     async def consent_summary(request):
