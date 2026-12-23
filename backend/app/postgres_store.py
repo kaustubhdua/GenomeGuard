@@ -73,6 +73,12 @@ def _translate(sql: str) -> str:
             "explanation_text=EXCLUDED.explanation_text, needs_human=EXCLUDED.needs_human, "
             "private_json=EXCLUDED.private_json, release_json=EXCLUDED.release_json"
         )
+    elif statement.upper().startswith("INSERT OR REPLACE INTO PERMISSION_EPSILON"):
+        statement = (
+            "INSERT INTO permission_epsilon(permission_id,epsilon_spent,updated_at) "
+            "VALUES(?,?,?) ON CONFLICT(permission_id) DO UPDATE SET "
+            "epsilon_spent=EXCLUDED.epsilon_spent, updated_at=EXCLUDED.updated_at"
+        )
     elif statement.upper().startswith("INSERT OR REPLACE INTO EPSILON_LEDGER"):
         statement = (
             "INSERT INTO epsilon_ledger(requester_id,dataset_id,epsilon_spent,updated_at) "
