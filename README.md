@@ -110,6 +110,7 @@ The service applies a deterministic request pipeline: request validation, policy
 - [Self-expiring research permissions](docs/research-permissions.md)
 - [Synthetic genetic twin](docs/synthetic-twin.md) — a stand-in for the record-level access the system never grants, with its utility cost and residual risk measured (`make eval-twin`)
 - [Attack simulator](docs/attack-simulator.md) — what a requester could work out from what has already been answered: identity, relationships, carrier status, cohort membership and attributes nobody asked for
+- [Relationship uncertainty](docs/relationship-uncertainty.md) — why a family privacy bound belongs on the tail of realised DNA sharing rather than on the pedigree average, and why parent/child is the one exact case
 - [Access-control strategies compared](docs/evaluation-arms.md) — role-based access control, per-query checks, the window monitor and the cumulative firewall on one workload, measured for leakage, false positives, utility, latency and scalability (`make eval-arms`)
 - [Three-minute demo script](docs/demo-script.md), including the two-institution relational walkthrough (`make demo-relational`)
 - [Research discovery and literature-search boundaries](docs/research-discovery.md)

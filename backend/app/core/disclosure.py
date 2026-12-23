@@ -110,6 +110,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from app.core.dataset import Dataset
+from app.core.kinship import SharingBand, sharing_band
 from app.core.params import DEFAULT, Params
 
 # A measurement is kept only if it is at least this informative, to bound state growth.
@@ -140,8 +141,12 @@ class DisclosureConfig:
     block_resolution: float = 0.85
     #: A relative's modelled exposure is attenuated by this factor on top of the shared fraction.
     relative_attenuation: float = 1.0
-    #: Relatives expected to share less than this are not modelled (third cousins ~ 0.0078).
+    #: Relatives who might share less than this are not modelled (third cousins ~ 0.0078).
     min_shared: float = 0.0078
+    #: Quantile of realised sharing used as the privacy bound. Realised sharing varies around the
+    #: pedigree's expectation, and the relatives who matter are the ones who share more than
+    #: expected, so the bound sits on the upper tail rather than on the average.
+    sharing_quantile: float = 0.95
     #: Exposure at which a non-consenting relative is reported as materially exposed.
     relative_block_exposure: float = 0.50
     #: Cap on recorded measurements per principal, oldest dropped first.
@@ -277,7 +282,12 @@ class SubjectExposure:
     direct: bool  # True: this person was in the queried cohorts. False: exposed only as a relative
     via: int | None = None  # the subject whose resolution propagated here
     relation: str | None = None
+    #: The sharing fraction this exposure was computed from: the band's upper quantile, not the
+    #: pedigree average, because a privacy bound belongs on the tail. See `band`.
     shared: float | None = None
+    #: How much the two might actually share, given that realised sharing varies around the
+    #: pedigree's expectation. None for a directly queried subject, who is not a relative.
+    band: SharingBand | None = None
 
     def to_json(self) -> dict:
         out = {
@@ -289,6 +299,10 @@ class SubjectExposure:
         if not self.direct:
             out.update(via=self.via, relation=self.relation,
                        shared=round(self.shared, 4) if self.shared is not None else None)
+            # Both figures, never just the one: the gap between them IS the uncertainty, and for
+            # a distant relative the upper quantile is several times the average.
+            if self.band is not None:
+                out["sharing"] = self.band.to_json()
         return out
 
 
@@ -485,16 +499,23 @@ class DisclosureLedger:
             if base <= 0:
                 continue
             for other, relation, shared in self.ds.relatives.get(s, []):
-                if shared < self.cfg.min_shared or not (1 <= other <= n):
+                if not (1 <= other <= n):
                     continue
                 if res[other - 1] > 0:
                     continue  # directly queried: reported as a direct subject, not a relative
-                exposure = self.cfg.relative_attenuation * float(shared) * base
+                band = sharing_band(str(relation), float(shared),
+                                    quantile=self.cfg.sharing_quantile)
+                # Filtered on the same quantity the bound uses. Filtering on the pedigree average
+                # while bounding on the upper quantile would drop the very relatives whose
+                # realised sharing is most likely to exceed the threshold.
+                if band.upper < self.cfg.min_shared:
+                    continue
+                exposure = self.cfg.relative_attenuation * band.upper * base
                 prev = out.get(other)
                 if prev is None or exposure > prev.resolution:
                     out[other] = SubjectExposure(
                         donor_id=int(other), resolution=exposure, variants=0, direct=False,
-                        via=int(s), relation=str(relation), shared=float(shared))
+                        via=int(s), relation=str(relation), shared=band.upper, band=band)
         return sorted(out.values(), key=lambda e: -e.resolution)
 
     # ---- witness -------------------------------------------------------------------------

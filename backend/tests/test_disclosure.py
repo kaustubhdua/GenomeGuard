@@ -6,6 +6,8 @@ differencing detector in app.core.anomaly provably cannot catch.
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import pytest
 
@@ -19,6 +21,7 @@ from app.core.disclosure import (
     fidelity_from_protections,
     measurement_from_release,
 )
+from app.core.params import DEFAULT
 
 
 @pytest.fixture(scope="module")
@@ -291,3 +294,99 @@ def test_many_variants_cost_one_computation(ds):
     big = mk("q1", range(1, 101), variants=range(0, 2000))
     res, _ = led.resolution([big])
     assert res.max() == pytest.approx(0.01, abs=1e-6)
+
+
+# ---------------------------------------------------------------- relationship uncertainty
+# `propagate` used to multiply by the pedigree's EXPECTED sharing. Realised sharing varies around
+# that, and the relatives who matter for a privacy bound are the ones who share more than
+# expected, so the bound now sits on the upper quantile. These pin that it is actually applied,
+# that parent/child is exempt because it does not vary, and that the extra detail stays on the
+# steward's side of the audience boundary.
+def _resolved(ds, ids):
+    res = np.zeros(ds.n_donors)
+    for d in ids:
+        res[d - 1] = 1.0
+    return res
+
+
+def _exposures(ledger, ds, ids):
+    return {e.donor_id: e for e in ledger.propagate(_resolved(ds, ids))}
+
+
+def test_propagation_bounds_on_the_tail_not_the_average():
+    ds = Dataset.synthetic(n_donors=400, n_variants=200, n_families=80, seed=1337)
+    led = DisclosureLedger(ds, DisclosureConfig.from_params(DEFAULT), DEFAULT)
+    rng = np.random.default_rng(11)
+    exposures = led.propagate(_resolved(ds, rng.choice(ds.n_donors, 120, replace=False) + 1))
+    assert exposures, "the sample should implicate some relatives"
+    for e in exposures:
+        assert e.band is not None
+        # The exposure is built from the band's upper quantile, never from the expectation.
+        assert e.resolution == pytest.approx(
+            DisclosureConfig.from_params(DEFAULT).relative_attenuation * e.band.upper, abs=1e-9)
+        assert e.band.upper >= e.band.expected
+
+
+def test_a_parents_exposure_is_unchanged_because_it_does_not_vary():
+    """The exemption has to survive the integration, not just the unit test: a parent/child pair
+    shares exactly one half, so modelling uncertainty must leave that figure alone."""
+    ds = Dataset.synthetic(n_donors=400, n_variants=200, n_families=80, seed=1337)
+    led = DisclosureLedger(ds, DisclosureConfig.from_params(DEFAULT), DEFAULT)
+    rng = np.random.default_rng(11)
+    found = [e for e in led.propagate(
+        _resolved(ds, rng.choice(ds.n_donors, 120, replace=False) + 1))
+        if e.relation == "parent"]
+    assert found, "the sample should contain a parent/child pair"
+    for e in found:
+        assert e.band.certain
+        assert e.band.upper == e.band.expected == 0.5
+
+
+def test_distant_relatives_gain_more_from_the_tail_than_close_ones():
+    ds = Dataset.synthetic(n_donors=400, n_variants=200, n_families=80, seed=1337)
+    led = DisclosureLedger(ds, DisclosureConfig.from_params(DEFAULT), DEFAULT)
+    rng = np.random.default_rng(11)
+    by_rel = {}
+    for e in led.propagate(_resolved(ds, rng.choice(ds.n_donors, 120, replace=False) + 1)):
+        by_rel.setdefault(e.relation, e)
+    close = by_rel.get("sibling")
+    far = by_rel.get("third cousin")
+    if close and far:  # the sample normally holds both
+        assert far.band.upper / far.band.expected > close.band.upper / close.band.expected
+
+
+def test_the_steward_sees_both_figures_and_the_requester_sees_neither():
+    """The gap between the expectation and the bound IS the uncertainty, so a steward gets both.
+    The requester-facing view carries counts only, and adding a field to SubjectExposure must not
+    change that."""
+    ds = Dataset.synthetic(n_donors=400, n_variants=200, n_families=80, seed=1337)
+    led = DisclosureLedger(ds, DisclosureConfig.from_params(DEFAULT), DEFAULT)
+    rng = np.random.default_rng(11)
+    relative = next(e for e in led.propagate(
+        _resolved(ds, rng.choice(ds.n_donors, 120, replace=False) + 1)) if not e.direct)
+    full = relative.to_json()
+    assert full["sharing"]["expected_shared"] <= full["sharing"]["upper_shared"]
+    assert "quantile" in full["sharing"]
+
+    principal = coalition_of([1])
+    led.record(principal[0], Measurement("q1", frozenset(range(1, 60)),
+                                         frozenset(range(0, 10)), 1.0, ts=0.0))
+    decision = led.assess(principal, Measurement(
+        "q2", frozenset(range(2, 60)), frozenset(range(0, 10)), 1.0, ts=1.0))
+    blob = json.dumps(decision.to_public_json()) + json.dumps(decision.to_audit_json())
+    assert "upper_shared" not in blob
+    assert "sharing" not in blob
+
+
+def test_a_direct_subject_carries_no_band_because_they_are_not_a_relative():
+    ds = Dataset.synthetic(n_donors=400, n_variants=200, n_families=80, seed=1337)
+    led = DisclosureLedger(ds, DisclosureConfig.from_params(DEFAULT), DEFAULT)
+    principal = coalition_of([1])
+    led.record(principal[0], Measurement("q1", frozenset(range(1, 60)),
+                                         frozenset(range(0, 10)), 1.0, ts=0.0))
+    decision = led.assess(principal, Measurement(
+        "q2", frozenset(range(2, 60)), frozenset(range(0, 10)), 1.0, ts=1.0))
+    for crossing in decision.crossings:
+        assert crossing.direct
+        assert crossing.band is None
+        assert "sharing" not in crossing.to_json()

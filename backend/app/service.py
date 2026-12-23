@@ -49,6 +49,7 @@ from app.core.disclosure import (
     coalition_of,
     measurement_from_release,
 )
+from app.core.kinship import sharing_band
 from app.core.params import DATA_LEVELS, DEFAULT, Params
 from app.core.permission import (
     PermissionDecision,
@@ -1564,7 +1565,13 @@ class GenomeGuardService:
 
     def exposure(self, req_id: int) -> dict:
         """Family-exposure graph for the UI. Nodes use pseudonyms (S1.., R1..); no donor ids, no
-        genotypes. SIMULATED MODEL: expected-average kinship, not a forecast about any database."""
+        genotypes.
+
+        SIMULATED MODEL, not a forecast about any database. A node's `shared` is the upper
+        quantile of what the pair might actually share, matching the bound the firewall applies;
+        its `degree` stays on the pedigree's expected sharing, which is what names the structural
+        relationship. See `core/kinship.py` for why the bound sits on the tail.
+        """
         d = self.store.decision(req_id, with_release=False)
         if not d:
             raise ServiceError(404, "not_found", "no such request")
@@ -1584,7 +1591,12 @@ class GenomeGuardService:
                 nodes.append({"id": sid, "kind": "carrier", "label": "Rare-variant carrier"})
             for s in subs:
                 for other, relation, shared in self.ds.relatives.get(s, []):
-                    if shared < self.p.exposure_min_shared:
+                    # Same band the firewall bounds on, so the graph and the decision cannot
+                    # disagree about who is implicated or about how much they might share. The
+                    # DEGREE below stays on the pedigree's expectation: it labels the structural
+                    # relationship, and -log2 of a tail quantile is not a degree of anything.
+                    band = sharing_band(str(relation), float(shared))
+                    if band.upper < self.p.exposure_min_shared:
                         continue
                     if other not in seen:
                         rid_ = f"R{k + 1}.{len([n for n in nodes if n['kind'] == 'relative']) + 1}"
@@ -1596,12 +1608,15 @@ class GenomeGuardService:
                             deg = str(round(-np.log2(shared)))
                             by_degree[deg] = by_degree.get(deg, 0) + 1
                     node = next(n for n in nodes if n["id"] == seen[other])
-                    if node["kind"] == "relative" and shared > node["shared"]:
-                        node["shared"] = round(shared, 4)
+                    if node["kind"] == "relative" and band.upper > node["shared"]:
+                        node["shared"] = round(band.upper, 4)
                         node["relation"] = inverse_relation(relation) if self._is_a(
                             s, other, relation) else relation
+                    # The band here too, so an edge and the node it reaches cannot show
+                    # different figures for the same pair, and so the "up to" the tooltip says
+                    # is actually what the number is.
                     edges.append({"from": seen[s], "to": seen[other], "relation": relation,
-                                  "shared": round(shared, 4)})
+                                  "shared": round(band.upper, 4)})
             families.append({"family": f"Family {k + 1}", "nodes": nodes, "edges": edges})
         return {"request_id": req_id, "families": families,
                 "totals": {"subjects": len(subjects), "exposed_relatives": total,
