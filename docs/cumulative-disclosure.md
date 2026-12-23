@@ -1,5 +1,10 @@
 # Cumulative relational disclosure control
 
+> A worked end-to-end example of everything below — two consortium sites, a consent
+> withdrawal between their two identical questions, and the refusal that follows — is in
+> `app/demo_scenario.py`, served at `/demo/relational-scenario`, shown on the **Relational
+> walkthrough** page and checked by `make demo-relational`.
+
 How GenomeGuard decides what a requester could learn by combining answers it was already given,
 and how that bears on people who never consented.
 

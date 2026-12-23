@@ -31,6 +31,7 @@ from starlette.staticfiles import StaticFiles
 from app.config import get_settings, validate_settings
 from app.core.audit_chain import jsonable
 from app.data.vcf_qc import MAX_UPLOAD_BYTES, validate_vcf
+from app.demo_scenario import run_relational_scenario
 from app.service import DEMO_REQUESTERS, GenomeGuardService, ServiceError, bootstrap
 from app.store import CatalogueUnavailableError
 
@@ -618,6 +619,19 @@ def create_app(svc: GenomeGuardService | None = None) -> Starlette:
         response = _j(payload, 200 if ready else 503)
         response.headers["Cache-Control"] = "no-store"
         return response
+
+    @route("GET", "/demo/relational-scenario", "Scripted two-institution cumulative-disclosure "
+           "walkthrough on an isolated synthetic cohort (?refresh=true to rerun)", "admin")
+    async def relational_scenario(request):
+        # Steward-gated even though the cohort is synthetic and isolated: the payload names which
+        # participant is resolved and which relatives are exposed, and that is steward-level
+        # detail everywhere else in the product. The demo guide hands over the steward key.
+        admin(request)
+        if not synthetic_demo_enabled():
+            raise ServiceError(404, "not_found",
+                               "the scripted scenario requires an explicitly synthetic cohort")
+        refresh = request.query_params.get("refresh", "false").lower() == "true"
+        return _j(run_relational_scenario(refresh))
 
     @route("GET", "/demo/requesters", "Synthetic demo personas (no credentials)", "public")
     async def demo_requesters(request):

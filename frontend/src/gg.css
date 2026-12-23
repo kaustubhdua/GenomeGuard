@@ -1184,3 +1184,36 @@ label:has(input[type="radio"]:checked) input[type="radio"]{accent-color:var(--pe
   .dataset-toolbar-actions { align-items: stretch; flex-direction: column; }
   .dataset-toolbar-actions .btn { width: 100%; justify-content: center; }
 }
+
+/* ---- relational disclosure walkthrough (#/scenario) -------------------------------------- */
+/* A timeline of acts, then the same refusal shown to two audiences side by side. Colour marks
+   outcome using the existing decision tokens, so an act reads the same as a decision elsewhere. */
+.acts { display: grid; gap: 14px; }
+.act { border: 1px solid var(--line); border-left: 3px solid var(--ink-3); border-radius: 6px;
+  padding: 14px 16px; background: var(--card-2); }
+.act.o-permit { border-left-color: var(--permit); }
+.act.o-deny { border-left-color: var(--deny); }
+.act.o-escalate { border-left-color: var(--escalate); }
+.act > h3 { margin: 6px 0 2px; font-size: 16px; }
+.act > p { margin: 6px 0; max-width: 72ch; }
+.act .facts { margin-top: 10px; }
+.act-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.act-n { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--ink-2); }
+.act-day { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.act-who { margin: 2px 0 0; font-size: 14px; }
+.badge.o-neutral { border-color: var(--rule); background: var(--pane-2); color: var(--ink-2); }
+
+.two-views { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; align-items: start; }
+.view-col { border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px;
+  background: var(--card-2); }
+.view-col > h4 { margin: 0 0 10px; font-size: 14px; }
+.view-col > p { max-width: 60ch; }
+.witness { margin: 0 0 12px; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; }
+.limits { margin: 0; padding-left: 18px; display: grid; gap: 8px; max-width: 78ch;
+  color: var(--ink-2); }
+@media (max-width: 860px) { .two-views { grid-template-columns: 1fr; } }
+/* The refused request is listed apart from the approvals that caused it, so the two are never
+   read as one list: it is the request being judged, not an earlier approval. */
+.witness.refused { color: var(--ink-2); }
+.witness.refused code { border-style: dashed; }

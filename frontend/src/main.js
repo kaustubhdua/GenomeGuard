@@ -17,6 +17,7 @@ const ROUTES = [
   { re: /^#\/audit$/, load: () => import("./pages/audit.js"), nav: "audit", title: "Audit log" },
   { re: /^#\/donor$/, load: () => import("./pages/donor.js"), nav: "donor", title: "My data" },
   { re: /^#\/redteam$/, load: () => import("./pages/redteam.js"), nav: "redteam", title: "Red-team results" },
+  { re: /^#\/scenario$/, load: () => import("./pages/scenario.js"), nav: "scenario", title: "Relational disclosure walkthrough" },
   { re: /^#\/federated$/, load: () => import("./pages/federated.js"), nav: "federated", title: "Federated analysis" },
 ];
 function prefetchRoute(hash) {
@@ -31,7 +32,8 @@ const NAV = [
     ["variants", "Variant inspector", "#/variants"], ["sources", "Source discovery", "#/sources"], ["research", "Research discovery", "#/research"]]],
   ["Research Requests", [["requests", "Requests", "#/requests"]]],
   ["Steward Review", [["requests", "Request review queue", "#/requests", true],
-    ["dataset-qc", "Dataset QC", "#/dataset-qc", true], ["family", "Family exposure", "#/family/1", true]]],
+    ["dataset-qc", "Dataset QC", "#/dataset-qc", true], ["family", "Family exposure", "#/family/1", true],
+    ["scenario", "Relational walkthrough", "#/scenario", true]]],
   ["Audit & Security", [["anomalies", "Anomalies", "#/anomalies", true], ["audit", "Audit log", "#/audit", true]]],
   ["Research Lab", [["donor", "My data", "#/donor"], ["redteam", "Red-team results", "#/redteam"],
     ["federated", "Federated analysis", "#/federated"]]],
@@ -61,7 +63,7 @@ async function render() {
     h("span", {}, "Preparing workspace"), h("small", {}, "Loading secure research view")));
   let page;
   try {
-    if (hit && !state.demo && ["donor", "redteam", "federated"].includes(hit[0].nav)) {
+    if (hit && !state.demo && ["donor", "redteam", "federated", "scenario"].includes(hit[0].nav)) {
       page = h("section", { class: "card empty-state" },
         h("h1", {}, "This workflow is not enabled for this deployment"),
         h("p", { class: "muted" }, "This workflow requires a provisioned research account and verified institutional identity. It is unavailable in guest preview mode."),
@@ -105,6 +107,7 @@ function visibleNav() {
   return NAV.map(([label, items]) => [label, items.filter(([id]) => {
     if (id === "requests") return label === (steward ? "Steward Review" : "Research Requests");
     if (["dataset-qc", "family", "anomalies", "audit"].includes(id)) return steward;
+    if (id === "scenario") return steward && state.demo;
     if (["donor", "redteam", "federated"].includes(id)) return state.demo;
     return true;
   })]).filter(([, items]) => items.length);
