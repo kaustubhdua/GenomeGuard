@@ -61,6 +61,16 @@ class Settings:
     db_path: str = field(default_factory=lambda: _env("db_path", "./genomeguard.sqlite3"))
     allow_tamper_demo: bool = field(default_factory=lambda: _env("allow_tamper_demo", False, bool))
     demo_mode: bool = field(default_factory=lambda: _env("demo_mode", True, bool))
+    # Require every request to be covered by an active research permission. Off by
+    # default: a requester that HOLDS grants is held to them regardless, so issuing one
+    # always narrows, and this flag only decides whether holding none is itself a refusal.
+    permissions_required: bool = field(
+        default_factory=lambda: _env("permissions_required", False, bool)
+    )
+    # How long a steward approval stays releasable before it lapses (seconds).
+    approval_ttl_seconds: float = field(
+        default_factory=lambda: _env("approval_ttl_seconds", 7 * 24 * 3600.0, float)
+    )
     allow_static_demo_keys: bool = field(default_factory=lambda: _env("test_allow_static_demo_keys", False, bool))
     # A missing demo admin key is process-random; hosted deployments must set a secret explicitly.
     admin_api_key: str = field(default_factory=lambda: _env("admin_api_key", secrets.token_urlsafe(32)))
