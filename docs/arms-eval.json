@@ -1,6 +1,6 @@
 {
   "meta": {
-    "generated_at": "2026-12-23T21:14:39+00:00",
+    "generated_at": "2026-12-23T21:24:33+00:00",
     "seed": 1337,
     "donors": 600,
     "variants": 800,
@@ -37,8 +37,8 @@
       "leakage_fraction": 1.0,
       "detection_rate": 0.0,
       "median_queries_refused": 0.0,
-      "latency_p50_ms": 0.278,
-      "latency_p95_ms": 0.433
+      "latency_p50_ms": 0.28,
+      "latency_p95_ms": 0.551
     },
     "windowed": {
       "arm": "windowed",
@@ -51,8 +51,8 @@
       "leakage_fraction": 1.0,
       "detection_rate": 0.0,
       "median_queries_refused": 0.0,
-      "latency_p50_ms": 0.325,
-      "latency_p95_ms": 0.588
+      "latency_p50_ms": 0.336,
+      "latency_p95_ms": 0.572
     },
     "cumulative": {
       "arm": "cumulative",
@@ -65,8 +65,8 @@
       "leakage_fraction": 0.0,
       "detection_rate": 1.0,
       "median_queries_refused": 8.0,
-      "latency_p50_ms": 4.542,
-      "latency_p95_ms": 13.053
+      "latency_p50_ms": 4.763,
+      "latency_p95_ms": 13.951
     }
   },
   "benign": {
@@ -83,8 +83,8 @@
       "answered_fraction": 1.0,
       "frequency_mae": 2e-05,
       "variants_retained": 1.0,
-      "latency_p50_ms": 0.103,
-      "latency_p95_ms": 0.186,
+      "latency_p50_ms": 0.127,
+      "latency_p95_ms": 0.26,
       "by_archetype": {
         "single_lookup": {
           "sessions": 101,
@@ -121,8 +121,8 @@
       "answered_fraction": 0.9937,
       "frequency_mae": 0.00088,
       "variants_retained": 0.9955,
-      "latency_p50_ms": 0.43,
-      "latency_p95_ms": 0.62,
+      "latency_p50_ms": 0.258,
+      "latency_p95_ms": 0.462,
       "by_archetype": {
         "single_lookup": {
           "sessions": 101,
@@ -159,8 +159,8 @@
       "answered_fraction": 0.9937,
       "frequency_mae": 0.00088,
       "variants_retained": 0.9955,
-      "latency_p50_ms": 0.505,
-      "latency_p95_ms": 0.681,
+      "latency_p50_ms": 0.32,
+      "latency_p95_ms": 0.544,
       "by_archetype": {
         "single_lookup": {
           "sessions": 101,
@@ -197,8 +197,8 @@
       "answered_fraction": 0.9937,
       "frequency_mae": 0.00088,
       "variants_retained": 0.9955,
-      "latency_p50_ms": 2.128,
-      "latency_p95_ms": 4.889,
+      "latency_p50_ms": 1.597,
+      "latency_p95_ms": 3.902,
       "by_archetype": {
         "single_lookup": {
           "sessions": 101,
@@ -228,65 +228,65 @@
       "history_length": 10,
       "n_donors": 600,
       "cohort_size": 150,
-      "assess_p50_ms": 11.272,
-      "assess_max_ms": 15.239
+      "assess_p50_ms": 8.674,
+      "assess_max_ms": 8.805
     },
     {
       "history_length": 50,
       "n_donors": 600,
       "cohort_size": 150,
-      "assess_p50_ms": 8.736,
-      "assess_max_ms": 9.549
+      "assess_p50_ms": 82.79,
+      "assess_max_ms": 83.635
     },
     {
       "history_length": 100,
       "n_donors": 600,
       "cohort_size": 150,
-      "assess_p50_ms": 17.127,
-      "assess_max_ms": 18.063
+      "assess_p50_ms": 195.481,
+      "assess_max_ms": 206.684
     },
     {
       "history_length": 200,
       "n_donors": 600,
       "cohort_size": 150,
-      "assess_p50_ms": 34.202,
-      "assess_max_ms": 36.909
+      "assess_p50_ms": 443.946,
+      "assess_max_ms": 504.643
     },
     {
       "history_length": 400,
       "n_donors": 600,
       "cohort_size": 150,
-      "assess_p50_ms": 66.996,
-      "assess_max_ms": 71.93
+      "assess_p50_ms": 1032.843,
+      "assess_max_ms": 1192.697
     },
     {
       "history_length": 800,
       "n_donors": 600,
       "cohort_size": 150,
-      "assess_p50_ms": 96.206,
-      "assess_max_ms": 103.842
+      "assess_p50_ms": 1317.786,
+      "assess_max_ms": 1378.932
     }
   ],
   "scalability_by_cohort": [
     {
       "n_donors": 200,
       "history_length": 200,
-      "assess_p50_ms": 27.278
+      "assess_p50_ms": 208.41
     },
     {
       "n_donors": 400,
       "history_length": 200,
-      "assess_p50_ms": 33.4
+      "assess_p50_ms": 324.231
     },
     {
       "n_donors": 800,
       "history_length": 200,
-      "assess_p50_ms": 64.897
+      "assess_p50_ms": 597.607
     },
     {
       "n_donors": 1600,
       "history_length": 200,
-      "assess_p50_ms": 39.83
+      "assess_p50_ms": 881.44
     }
   ]
 }

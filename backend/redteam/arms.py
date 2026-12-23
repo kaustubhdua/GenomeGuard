@@ -302,13 +302,16 @@ def _assess_cost(ds: Dataset, n_hist: int, cohort_size: int, p: Params,
         cohort = frozenset(int(x) + 1 for x in
                            rng.choice(ds.n_donors, min(cohort_size, ds.n_donors), replace=False))
         variants = frozenset(int(x) for x in rng.choice(ds.n_variants, 20, replace=False))
-        led.record(principal[0], Measurement(f"h{i}", cohort, variants, 1.0, float(i)))
+        led.record(principal[0], Measurement(f"h{i}", cohort, variants, 1.0, ts=float(i)))
+        # ts by keyword: Measurement's fifth positional field is record_level, and passing a
+        # timestamp there marks the release as having handed over genotype rows outright,
+        # which takes a different and much cheaper path than the SVD this is timing.
     samples = []
     for j in range(repeats):
         cohort = frozenset(int(x) + 1 for x in
                            rng.choice(ds.n_donors, min(cohort_size, ds.n_donors), replace=False))
         variants = frozenset(int(x) for x in rng.choice(ds.n_variants, 20, replace=False))
-        cand = Measurement(f"probe{j}", cohort, variants, 1.0, float(n_hist + j))
+        cand = Measurement(f"probe{j}", cohort, variants, 1.0, ts=float(n_hist + j))
         t0 = time.perf_counter()
         led.assess(principal, cand)
         samples.append((time.perf_counter() - t0) * 1000.0)

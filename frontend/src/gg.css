@@ -1217,3 +1217,49 @@ label:has(input[type="radio"]:checked) input[type="radio"]{accent-color:var(--pe
    read as one list: it is the request being judged, not an earlier approval. */
 .witness.refused { color: var(--ink-2); }
 .witness.refused code { border-style: dashed; }
+
+/* ---- attack simulator -------------------------------------------------------------------
+   Findings are read top to bottom, so each is a self-contained block with its tone carried by a
+   left border rather than a fill: five filled panels in a column is a wall of colour, and the
+   tone has to survive next to long prose without fighting it. Tones reuse the app's own
+   deny/transform/neutral vocabulary so a finding reads the same way as a decision does. */
+.findings { display: grid; gap: 14px; margin: 14px 0; }
+.finding { border: 1px solid var(--rule); border-left: 4px solid var(--rule);
+  border-radius: 8px; padding: 14px 16px; background: var(--pane); }
+.finding.tone-deny { border-left-color: var(--deny); }
+.finding.tone-escalate { border-left-color: var(--escalate); }
+.finding.tone-neutral { border-left-color: var(--rule); }
+.finding h3 { margin: 0; font-size: 1.02rem; }
+.finding h4 { margin: 14px 0 5px; font-size: .78rem; text-transform: uppercase;
+  letter-spacing: .05em; color: var(--ink-3); }
+.f-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.f-basis { margin: 6px 0 0; color: var(--ink-2); font-size: .88rem; }
+.f-count { margin: 8px 0 0; font-weight: 600; font-size: .9rem; }
+.f-ids { font-weight: 400; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.f-path, .f-assume { margin: 0; padding-left: 20px; font-size: .9rem; line-height: 1.55; }
+.f-path li, .f-assume li { margin: 3px 0; }
+.f-ev { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 0;
+  font-size: .86rem; }
+.f-ev dt { color: var(--ink-2); }
+.f-ev dd { margin: 0; font-variant-numeric: tabular-nums; }
+/* The bar is a reading aid beside the number, never instead of it: confidence means something
+   different in each class, so the figure and its stated basis are what carry the meaning. */
+.conf { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.conf-track { flex: 1; height: 7px; border-radius: 4px; background: var(--rule);
+  overflow: hidden; }
+.conf-fill { height: 100%; border-radius: 4px; background: var(--ink-3); }
+.conf-fill.o-deny { background: var(--deny); }
+.conf-fill.o-escalate { background: var(--escalate); }
+.conf-val { font-variant-numeric: tabular-nums; font-size: .86rem; min-width: 3.4em;
+  text-align: right; color: var(--ink-2); }
+/* The shared .field row sizes its label to the text, so a stack of them steps raggedly. Scoped
+   to this form rather than changed globally: other pages rely on the shared behaviour. */
+.sim-form .field { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+.sim-form .field label { flex: 0 0 8.5em; }
+.sim-form .field input { flex: 1 1 auto; max-width: 26em; }
+@media (max-width: 520px) {
+  /* A fixed label column plus an input does not fit a narrow phone, so stack them. */
+  .sim-form .field { display: block; }
+  .sim-form .field label { display: block; margin-bottom: 4px; }
+  .sim-form .field input { width: 100%; max-width: none; }
+}
