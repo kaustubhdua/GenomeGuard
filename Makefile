@@ -1,7 +1,7 @@
 PY ?= .venv/bin/python
 PIP ?= .venv/bin/pip
 
-.PHONY: setup seed run test eval eval-smoke eval-cumulative eval-cumulative-smoke demo lint fetch-real real-trios eval-real fetch-duo federated bench ui-smoke non-demo-ui-smoke live-ui-smoke deploy-smoke demo-relational
+.PHONY: setup seed run test eval eval-smoke eval-cumulative eval-cumulative-smoke eval-twin eval-twin-smoke demo lint fetch-real real-trios eval-real fetch-duo federated bench ui-smoke non-demo-ui-smoke live-ui-smoke deploy-smoke demo-relational
 
 setup:
 	python3 -m venv .venv
@@ -33,6 +33,14 @@ eval-cumulative:
 
 eval-cumulative-smoke:
 	PYTHONPATH=backend $(PY) -m redteam.run_cumulative_eval --quick
+
+# What a synthetic genetic twin costs and what it still leaks. Exits non-zero if the risk metrics
+# stop catching a generator rigged to copy whole real people.
+eval-twin:
+	PYTHONPATH=backend $(PY) -m redteam.run_twin_eval
+
+eval-twin-smoke:
+	PYTHONPATH=backend $(PY) -m redteam.run_twin_eval --quick
 
 # End-to-end sample workflow. Starts a throwaway server on a fresh database and checks each step.
 demo:

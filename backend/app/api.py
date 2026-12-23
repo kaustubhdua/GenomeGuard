@@ -1042,6 +1042,16 @@ def create_app(svc: GenomeGuardService | None = None) -> Starlette:
             return S().exposure(rid)
         return _j(admin_call(request.state.admin_principal, exposure))
 
+    # ---- synthetic genetic twin ------------------------------------------------------------
+    @route("POST", "/twin", "Build a synthetic stand-in cohort and measure its utility and "
+           "residual risk", "admin")
+    async def synthetic_twin(request):
+        # Steward-only. A twin is record-shaped data derived from real participants, and the
+        # report names how closely it tracks them, so it is not a requester-facing route.
+        admin(request)
+        return _j(admin_call(request.state.admin_principal, S().synthetic_twin,
+                             await _body(request)))
+
     # ---- self-expiring research permissions -----------------------------------------------
     # Issuing and revoking are steward actions: a requester must never be able to mint, extend
     # or renew its own grant, so these are admin-only and carry no requester-facing variant.

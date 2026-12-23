@@ -272,6 +272,86 @@ class GenomeGuardService:
         return [ResearchPermission.from_json(row).to_json(now=now)
                 for row in self.store.research_permissions(rid)]
 
+    # ------------------------------------------------------------------- synthetic genetic twin
+    def synthetic_twin(self, spec: dict, actor: str = "steward") -> dict:
+        """Build a synthetic stand-in for the record-level access this system never grants.
+
+        Steward-only, and consent-gated by the same `eligible_cohort` path a real request goes
+        through: a donor who refused this purpose is not in the cohort a twin is derived from
+        either. The twin is still derived from real participants, so the report that comes back
+        states its measured residual risk and never claims otherwise.
+
+        Records are withheld unless asked for AND the twin is clean: a generator that reproduced a
+        real participant's genotype is refused serialisation outright rather than handed over with
+        a warning attached, because at that point the "synthetic" data is the real data.
+        """
+        from app.core.twin import TwinConfig, build
+
+        purpose = spec.get("purpose", "disease_research")
+        if purpose not in RESEARCH_PURPOSES:
+            raise ServiceError(422, "invalid_request",
+                               f"purpose must be one of {sorted(RESEARCH_PURPOSES)}")
+        cohort_filter = spec.get("cohort_filter") or {}
+        if not isinstance(cohort_filter, dict):
+            raise ServiceError(422, "invalid_request", "cohort_filter must be an object")
+        try:
+            config = TwinConfig(
+                mode=spec.get("mode", "marginal"),
+                block_size=int(spec.get("block_size", 64)),
+                epsilon=(None if spec.get("epsilon") in (None, "")
+                         else float(spec["epsilon"])),
+                n_records=(None if spec.get("n_records") in (None, "")
+                           else int(spec["n_records"])),
+                seed=int(spec.get("seed", 1337)),
+            )
+        except (TypeError, ValueError) as exc:
+            raise ServiceError(422, "invalid_request", str(exc)) from exc
+
+        creq = ConsentRequest(
+            purpose, spec.get("disease"),
+            False if self.demo_mode else None,
+            # A twin exists to stand in for record-level access, so consent is checked at that
+            # level: anyone who did not agree to individual-level use is out of the cohort.
+            "record", None, cohort_filter,
+            organization_is_nonprofit=True if self.demo_mode else None,
+            demo_mode=self.demo_mode,
+        )
+        elig = eligible_cohort(creq, self.ds.donors)
+        if len(elig.donor_ids) < self.p.k_min:
+            raise ServiceError(422, "cohort_too_small",
+                               f"{len(elig.donor_ids)} donors consented to individual-level use "
+                               f"for this purpose; k_min is {self.p.k_min}")
+        rows = self.ds.rows(elig.donor_ids)
+        by_id = {d.id: d for d in self.ds.donors}
+        pops = [by_id[i].population for i in elig.donor_ids]
+        try:
+            report = build(self.ds.genotypes[rows], pops, config)
+        except ValueError as exc:
+            raise ServiceError(422, "invalid_request", str(exc)) from exc
+
+        clean = report.reidentification["exact_copies"] == 0
+        want_records = bool(spec.get("include_records"))
+        out = report.to_json(include_records=want_records and clean)
+        out["records_withheld"] = None
+        if want_records and not clean:
+            out["records_withheld"] = (
+                f"{report.reidentification['exact_copies']} of {len(report.genotypes)} records are "
+                f"identical to a real participant's genotype, so this is not synthetic data and "
+                f"was not returned. Lower block_size or use the marginal generator."
+            )
+        self.audit.append(actor, "twin.generated", {
+            "config": config.to_json(),
+            "eligible_donors": len(elig.donor_ids),
+            "purpose": purpose,
+            "cohort_filter": cohort_filter,
+            "exact_copies": report.reidentification["exact_copies"],
+            "memorisation": report.reidentification["memorisation"],
+            "membership_auc": report.membership["auc"],
+            "task_utility_retained": report.utility["task_utility_retained"],
+            "records_returned": bool(want_records and clean),
+        })
+        return out
+
     def _coalition(self, requester: dict) -> list[str]:
         """Principal keys to assess this requester against.
 
