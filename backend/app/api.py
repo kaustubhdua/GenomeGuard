@@ -1052,6 +1052,18 @@ def create_app(svc: GenomeGuardService | None = None) -> Starlette:
         return _j(admin_call(request.state.admin_principal, S().synthetic_twin,
                              await _body(request)))
 
+    @route("POST", "/requesters/{id:int}/simulate-exposure", "Simulate what a requester could "
+           "already work out, across five exposure classes", "admin")
+    async def simulate_exposure(request):
+        # Steward-only, and not merely by convention: the report names which participants are
+        # exposed and which earlier queries did it. Returning that to a requester would hand back
+        # the identification under discussion, and would expose a coalition partner's activity.
+        admin(request)
+        rid = int(request.path_params["id"])
+        body = await _body(request)
+        return _j(admin_call(request.state.admin_principal,
+                             lambda: S().simulate_exposure(rid, body)))
+
     # ---- self-expiring research permissions -----------------------------------------------
     # Issuing and revoking are steward actions: a requester must never be able to mint, extend
     # or renew its own grant, so these are admin-only and carry no requester-facing variant.

@@ -1,5 +1,7 @@
 # Cumulative relational disclosure control
 
+> For the broader question -- not only whether a genotype can be reconstructed, but whether a relationship, a carrier status, cohort membership or an unasked-for attribute follows -- see [attack-simulator.md](attack-simulator.md).
+>
 > For how this compares against role-based access control and against per-query checks alone -- on one workload, measured for leakage, false positives, research utility, latency and scalability -- see [evaluation-arms.md](evaluation-arms.md). Note that the `none` arm of [cumulative-eval.md](cumulative-eval.md) is **not** an RBAC baseline: it still applies consent, k_min and the transform ladder.
 
 > A worked end-to-end example of everything below — two consortium sites, a consent

@@ -45,6 +45,7 @@ from app.core.dataset import Dataset
 from app.core.disclosure import (
     DisclosureConfig,
     DisclosureLedger,
+    Measurement,
     coalition_of,
     measurement_from_release,
 )
@@ -351,6 +352,43 @@ class GenomeGuardService:
             "records_returned": bool(want_records and clean),
         })
         return out
+
+    def simulate_exposure(self, requester_id: int, spec: dict | None = None,
+                          actor: str = "steward") -> dict:
+        """What could this requester, and anyone they can pool answers with, already work out?
+
+        Steward-only. `app.core.disclosure.assess` answers the narrower question the firewall needs
+        in order to decide; this runs the five exposure classes over the same recorded history and
+        returns each one's attack path, assumptions, evidence and confidence, which is what a
+        steward needs in order to understand a decision rather than only receive it.
+
+        Pass a candidate in `spec` to ask what one further answer would open up -- the question in
+        front of someone deciding whether to approve a request. The candidate is never recorded:
+        simulating a release must not itself count as having made it.
+        """
+        from app.core.simulator import simulate
+
+        requester = self.store.requester(requester_id)
+        if not requester:
+            raise ServiceError(404, "not_found", "no such requester")
+
+        candidate = None
+        spec = spec or {}
+        if spec.get("cohort") and spec.get("variants"):
+            candidate = Measurement(
+                query_ref=str(spec.get("query_ref") or "candidate"),
+                cohort=frozenset(int(d) for d in spec["cohort"]),
+                variants=frozenset(int(v) for v in spec["variants"]),
+                fidelity=float(spec.get("fidelity", 1.0)),
+                record_level=bool(spec.get("record_level")),
+                ts=float(spec.get("ts", self.clock())),
+            )
+
+        report = simulate(self.disclosure, self._coalition(requester), candidate, self.p)
+        # Audit view only: the steward's own copy names who is exposed, and the audit log must not.
+        self.audit.append(actor, "exposure.simulated",
+                          {"requester_id": requester_id, **report.to_audit_json()})
+        return report.to_json()
 
     def _coalition(self, requester: dict) -> list[str]:
         """Principal keys to assess this requester against.

@@ -78,19 +78,22 @@ costs *something*, without assuming which.
 ### Cost
 
 `assess` resolves the row space of everything a principal has been told, which is an SVD. Cost
-grows roughly linearly with the number of recorded measurements — about 13 ms at 10 and 110 ms at
-800 on this machine. Against cohort size at a fixed history it is roughly flat, and noisy enough
-that the run-to-run variation is comparable to the differences between the points, so that sweep
-supports "it does not blow up with cohort size" and nothing finer.
+grows with both the length of that history and the size of the cohort behind it, monotonically in
+each. The firewall caps a principal's history at `max_measurements` (512 by default), and that cap
+is what bounds the worst case: near the top of the measured range a single decision costs on the
+order of **a second**. A deployment has to plan for that — lower the cap, shard principals, or
+accept the latency. It is the firewall's one real scaling risk and the figure to size it from.
 
-> An earlier draft of this page claimed the history cost *flattened* once history exceeded the
-> cohort size. That came from one run at 400 donors where the rank saturated, and the full run at
-> 600 does not show it. Both behaviours follow from the row space having rank at most the smaller
-> of history and donor count; what the published data supports is linear growth in history over
-> the measured range, so that is what it now says.
-
-History is the firewall's one real scaling risk, and a deployment should size it from the first
-table rather than from the headline figure.
+> **This number was wrong twice before it was right, both times because of how it was measured.**
+> The first published figures said the cost flattened once history exceeded the cohort size; that
+> came from a single run where the rank happened to saturate. The second said cost was roughly flat
+> and noisy against cohort size. Both were artifacts of a defect in the harness: `Measurement`'s
+> fifth positional field is `record_level`, not `ts`, so passing a timestamp there marked each
+> release as having handed over genotype rows outright — which takes a short-circuit path and never
+> reaches the SVD. The harness was therefore timing the wrong code, and reported roughly an eighth
+> of the true cost at 200 measurements. With `ts` passed by keyword, both sweeps are monotone and
+> the apparent noise disappears. The lesson is in the shape of the error: the suspicious result was
+> the *non-monotonicity*, and it was a defect rather than a finding.
 
 ## 5. The gate
 

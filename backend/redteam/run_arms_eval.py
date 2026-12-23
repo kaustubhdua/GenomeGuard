@@ -141,13 +141,12 @@ def to_markdown(r: dict) -> str:
         out.append(f"| {row['n_donors']} | {row['assess_p50_ms']} ms |")
     out += [
         "",
-        "Cost grows roughly linearly with the number of recorded measurements. Against cohort "
-        "size at a fixed history it is roughly flat, and noisy enough at this scale that the "
-        "run-to-run variation is comparable to the differences in the table, so read that second "
-        "column as \"it does not blow up\" rather than as a trend. Both follow from the row "
-        "space having rank at most the smaller of the two, so they do not compound the way \"an "
-        "SVD over all history\" suggests. History is still the firewall\'s one real scaling "
-        "risk, and a deployment should size it from the first table.",
+        "Cost grows with both the number of recorded measurements and the size of the cohort "
+        "behind them, monotonically in each. The firewall caps a principal's history at "
+        "max_measurements, 512 by default, and that cap is what bounds the worst case: at the "
+        "high end of the first table a single decision costs on the order of a second. That is "
+        "the number a deployment has to plan for -- lower the cap, shard principals, or accept "
+        "the latency -- and it is the firewall's one real scaling risk.",
         "",
         "## What this does not show",
         "",

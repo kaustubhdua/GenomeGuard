@@ -19,6 +19,7 @@ const ROUTES = [
   { re: /^#\/redteam$/, load: () => import("./pages/redteam.js"), nav: "redteam", title: "Red-team results" },
   { re: /^#\/scenario$/, load: () => import("./pages/scenario.js"), nav: "scenario", title: "Relational disclosure walkthrough" },
   { re: /^#\/twin$/, load: () => import("./pages/twin.js"), nav: "twin", title: "Synthetic genetic twin" },
+  { re: /^#\/simulator$/, load: () => import("./pages/simulator.js"), nav: "simulator", title: "Attack simulator" },
   { re: /^#\/federated$/, load: () => import("./pages/federated.js"), nav: "federated", title: "Federated analysis" },
 ];
 function prefetchRoute(hash) {
@@ -35,7 +36,8 @@ const NAV = [
   ["Steward Review", [["requests", "Request review queue", "#/requests", true],
     ["dataset-qc", "Dataset QC", "#/dataset-qc", true], ["family", "Family exposure", "#/family/1", true],
     ["scenario", "Relational walkthrough", "#/scenario", true],
-    ["twin", "Synthetic twin", "#/twin", true]]],
+    ["twin", "Synthetic twin", "#/twin", true],
+    ["simulator", "Attack simulator", "#/simulator", true]]],
   ["Audit & Security", [["anomalies", "Anomalies", "#/anomalies", true], ["audit", "Audit log", "#/audit", true]]],
   ["Research Lab", [["donor", "My data", "#/donor"], ["redteam", "Red-team results", "#/redteam"],
     ["federated", "Federated analysis", "#/federated"]]],
@@ -65,7 +67,7 @@ async function render() {
     h("span", {}, "Preparing workspace"), h("small", {}, "Loading secure research view")));
   let page;
   try {
-    if (hit && !state.demo && ["donor", "redteam", "federated", "scenario", "twin"].includes(hit[0].nav)) {
+    if (hit && !state.demo && ["donor", "redteam", "federated", "scenario", "twin", "simulator"].includes(hit[0].nav)) {
       page = h("section", { class: "card empty-state" },
         h("h1", {}, "This workflow is not enabled for this deployment"),
         h("p", { class: "muted" }, "This workflow requires a provisioned research account and verified institutional identity. It is unavailable in guest preview mode."),
@@ -111,6 +113,7 @@ function visibleNav() {
     if (["dataset-qc", "family", "anomalies", "audit"].includes(id)) return steward;
     if (id === "scenario") return steward && state.demo;
     if (id === "twin") return steward && state.demo;
+    if (id === "simulator") return steward && state.demo;
     if (["donor", "redteam", "federated"].includes(id)) return state.demo;
     return true;
   })]).filter(([, items]) => items.length);
