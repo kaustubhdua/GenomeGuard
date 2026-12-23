@@ -118,7 +118,11 @@ _EPS = 1e-9
 #: Levels whose answers are linear measurements of the genotype columns.
 AGGREGATE_LEVELS = frozenset({"boolean", "count", "frequency"})
 
-ACTIONS = ("allow", "generalize", "delay", "block")
+#: Actions `assess()` can return. There is deliberately no "delay": deferring a request would
+#: imply the answer becomes safe with the passage of time, and under this model it does not -- the
+#: row space does not decay, so a delayed query is exactly as disclosive whenever it is answered.
+#: `app.service` still accepts a "delay" verdict defensively, but nothing produces one.
+ACTIONS = ("allow", "generalize", "block")
 
 
 @dataclass(frozen=True)
