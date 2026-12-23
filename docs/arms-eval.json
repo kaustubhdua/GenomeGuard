@@ -1,0 +1,292 @@
+{
+  "meta": {
+    "generated_at": "2026-12-23T21:14:39+00:00",
+    "seed": 1337,
+    "donors": 600,
+    "variants": 800,
+    "attack_trials": 40,
+    "benign_sessions": 300,
+    "gap_s": 1200.0,
+    "python": "3.13.18",
+    "platform": "Linux x86_64",
+    "quick": false
+  },
+  "attack": {
+    "rbac": {
+      "arm": "rbac",
+      "attack": "differencing",
+      "gap_s": 1200.0,
+      "trials": 40,
+      "victims_targeted": 8,
+      "mean_victims_resolved": 8.0,
+      "median_victims_resolved": 8.0,
+      "leakage_fraction": 1.0,
+      "detection_rate": 0.0,
+      "median_queries_refused": 0.0,
+      "latency_p50_ms": 0.001,
+      "latency_p95_ms": 0.007
+    },
+    "per_query": {
+      "arm": "per_query",
+      "attack": "differencing",
+      "gap_s": 1200.0,
+      "trials": 40,
+      "victims_targeted": 8,
+      "mean_victims_resolved": 8.0,
+      "median_victims_resolved": 8.0,
+      "leakage_fraction": 1.0,
+      "detection_rate": 0.0,
+      "median_queries_refused": 0.0,
+      "latency_p50_ms": 0.278,
+      "latency_p95_ms": 0.433
+    },
+    "windowed": {
+      "arm": "windowed",
+      "attack": "differencing",
+      "gap_s": 1200.0,
+      "trials": 40,
+      "victims_targeted": 8,
+      "mean_victims_resolved": 8.0,
+      "median_victims_resolved": 8.0,
+      "leakage_fraction": 1.0,
+      "detection_rate": 0.0,
+      "median_queries_refused": 0.0,
+      "latency_p50_ms": 0.325,
+      "latency_p95_ms": 0.588
+    },
+    "cumulative": {
+      "arm": "cumulative",
+      "attack": "differencing",
+      "gap_s": 1200.0,
+      "trials": 40,
+      "victims_targeted": 8,
+      "mean_victims_resolved": 0.0,
+      "median_victims_resolved": 0.0,
+      "leakage_fraction": 0.0,
+      "detection_rate": 1.0,
+      "median_queries_refused": 8.0,
+      "latency_p50_ms": 4.542,
+      "latency_p95_ms": 13.053
+    }
+  },
+  "benign": {
+    "rbac": {
+      "arm": "rbac",
+      "sessions": 300,
+      "queries": 1103,
+      "session_refusal_rate": 0.0,
+      "session_refusal_ci95": [
+        0.0,
+        0.0126
+      ],
+      "query_refusal_rate": 0.0,
+      "answered_fraction": 1.0,
+      "frequency_mae": 2e-05,
+      "variants_retained": 1.0,
+      "latency_p50_ms": 0.103,
+      "latency_p95_ms": 0.186,
+      "by_archetype": {
+        "single_lookup": {
+          "sessions": 101,
+          "refusal_rate": 0.0
+        },
+        "population_comparison": {
+          "sessions": 69,
+          "refusal_rate": 0.0
+        },
+        "refine_filter": {
+          "sessions": 61,
+          "refusal_rate": 0.0
+        },
+        "gene_scan": {
+          "sessions": 53,
+          "refusal_rate": 0.0
+        },
+        "pipeline_scan": {
+          "sessions": 16,
+          "refusal_rate": 0.0
+        }
+      }
+    },
+    "per_query": {
+      "arm": "per_query",
+      "sessions": 300,
+      "queries": 1103,
+      "session_refusal_rate": 0.0233,
+      "session_refusal_ci95": [
+        0.0113,
+        0.0474
+      ],
+      "query_refusal_rate": 0.0063,
+      "answered_fraction": 0.9937,
+      "frequency_mae": 0.00088,
+      "variants_retained": 0.9955,
+      "latency_p50_ms": 0.43,
+      "latency_p95_ms": 0.62,
+      "by_archetype": {
+        "single_lookup": {
+          "sessions": 101,
+          "refusal_rate": 0.0
+        },
+        "population_comparison": {
+          "sessions": 69,
+          "refusal_rate": 0.0
+        },
+        "refine_filter": {
+          "sessions": 61,
+          "refusal_rate": 0.1148
+        },
+        "gene_scan": {
+          "sessions": 53,
+          "refusal_rate": 0.0
+        },
+        "pipeline_scan": {
+          "sessions": 16,
+          "refusal_rate": 0.0
+        }
+      }
+    },
+    "windowed": {
+      "arm": "windowed",
+      "sessions": 300,
+      "queries": 1103,
+      "session_refusal_rate": 0.0233,
+      "session_refusal_ci95": [
+        0.0113,
+        0.0474
+      ],
+      "query_refusal_rate": 0.0063,
+      "answered_fraction": 0.9937,
+      "frequency_mae": 0.00088,
+      "variants_retained": 0.9955,
+      "latency_p50_ms": 0.505,
+      "latency_p95_ms": 0.681,
+      "by_archetype": {
+        "single_lookup": {
+          "sessions": 101,
+          "refusal_rate": 0.0
+        },
+        "population_comparison": {
+          "sessions": 69,
+          "refusal_rate": 0.0
+        },
+        "refine_filter": {
+          "sessions": 61,
+          "refusal_rate": 0.1148
+        },
+        "gene_scan": {
+          "sessions": 53,
+          "refusal_rate": 0.0
+        },
+        "pipeline_scan": {
+          "sessions": 16,
+          "refusal_rate": 0.0
+        }
+      }
+    },
+    "cumulative": {
+      "arm": "cumulative",
+      "sessions": 300,
+      "queries": 1103,
+      "session_refusal_rate": 0.0233,
+      "session_refusal_ci95": [
+        0.0113,
+        0.0474
+      ],
+      "query_refusal_rate": 0.0063,
+      "answered_fraction": 0.9937,
+      "frequency_mae": 0.00088,
+      "variants_retained": 0.9955,
+      "latency_p50_ms": 2.128,
+      "latency_p95_ms": 4.889,
+      "by_archetype": {
+        "single_lookup": {
+          "sessions": 101,
+          "refusal_rate": 0.0
+        },
+        "population_comparison": {
+          "sessions": 69,
+          "refusal_rate": 0.0
+        },
+        "refine_filter": {
+          "sessions": 61,
+          "refusal_rate": 0.1148
+        },
+        "gene_scan": {
+          "sessions": 53,
+          "refusal_rate": 0.0
+        },
+        "pipeline_scan": {
+          "sessions": 16,
+          "refusal_rate": 0.0
+        }
+      }
+    }
+  },
+  "scalability": [
+    {
+      "history_length": 10,
+      "n_donors": 600,
+      "cohort_size": 150,
+      "assess_p50_ms": 11.272,
+      "assess_max_ms": 15.239
+    },
+    {
+      "history_length": 50,
+      "n_donors": 600,
+      "cohort_size": 150,
+      "assess_p50_ms": 8.736,
+      "assess_max_ms": 9.549
+    },
+    {
+      "history_length": 100,
+      "n_donors": 600,
+      "cohort_size": 150,
+      "assess_p50_ms": 17.127,
+      "assess_max_ms": 18.063
+    },
+    {
+      "history_length": 200,
+      "n_donors": 600,
+      "cohort_size": 150,
+      "assess_p50_ms": 34.202,
+      "assess_max_ms": 36.909
+    },
+    {
+      "history_length": 400,
+      "n_donors": 600,
+      "cohort_size": 150,
+      "assess_p50_ms": 66.996,
+      "assess_max_ms": 71.93
+    },
+    {
+      "history_length": 800,
+      "n_donors": 600,
+      "cohort_size": 150,
+      "assess_p50_ms": 96.206,
+      "assess_max_ms": 103.842
+    }
+  ],
+  "scalability_by_cohort": [
+    {
+      "n_donors": 200,
+      "history_length": 200,
+      "assess_p50_ms": 27.278
+    },
+    {
+      "n_donors": 400,
+      "history_length": 200,
+      "assess_p50_ms": 33.4
+    },
+    {
+      "n_donors": 800,
+      "history_length": 200,
+      "assess_p50_ms": 64.897
+    },
+    {
+      "n_donors": 1600,
+      "history_length": 200,
+      "assess_p50_ms": 39.83
+    }
+  ]
+}

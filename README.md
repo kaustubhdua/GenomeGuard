@@ -109,6 +109,7 @@ The service applies a deterministic request pipeline: request validation, policy
 - [Cumulative relational disclosure control](docs/cumulative-disclosure.md)
 - [Self-expiring research permissions](docs/research-permissions.md)
 - [Synthetic genetic twin](docs/synthetic-twin.md) — a stand-in for the record-level access the system never grants, with its utility cost and residual risk measured (`make eval-twin`)
+- [Access-control strategies compared](docs/evaluation-arms.md) — role-based access control, per-query checks, the window monitor and the cumulative firewall on one workload, measured for leakage, false positives, utility, latency and scalability (`make eval-arms`)
 - [Three-minute demo script](docs/demo-script.md), including the two-institution relational walkthrough (`make demo-relational`)
 - [Research discovery and literature-search boundaries](docs/research-discovery.md)
 - [Open Targets gene–disease evidence integration](docs/open-targets-integration.md)

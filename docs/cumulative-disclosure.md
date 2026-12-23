@@ -1,5 +1,7 @@
 # Cumulative relational disclosure control
 
+> For how this compares against role-based access control and against per-query checks alone -- on one workload, measured for leakage, false positives, research utility, latency and scalability -- see [evaluation-arms.md](evaluation-arms.md). Note that the `none` arm of [cumulative-eval.md](cumulative-eval.md) is **not** an RBAC baseline: it still applies consent, k_min and the transform ladder.
+
 > A worked end-to-end example of everything below — two consortium sites, a consent
 > withdrawal between their two identical questions, and the refusal that follows — is in
 > `app/demo_scenario.py`, served at `/demo/relational-scenario`, shown on the **Relational
