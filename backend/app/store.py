@@ -57,6 +57,24 @@ CREATE TABLE IF NOT EXISTS decisions(id INTEGER PRIMARY KEY AUTOINCREMENT, reque
   private_json TEXT, release_json TEXT);
 CREATE TABLE IF NOT EXISTS epsilon_ledger(requester_id INTEGER, dataset_id TEXT,
   epsilon_spent REAL, updated_at TEXT, PRIMARY KEY(requester_id, dataset_id));
+-- Research permissions (app.core.permission). The GRANT TERMS are insert-only: a permission that
+-- could be edited after the fact would be no constraint at all. Revocation is a separate appended
+-- row rather than an update, so "who granted what, who revoked it and when" stays reconstructable.
+-- Consumption is a ledger and is updated, exactly as epsilon_ledger is.
+CREATE TABLE IF NOT EXISTS research_permissions(
+  permission_id TEXT PRIMARY KEY, requester_id INTEGER NOT NULL, organization_id TEXT,
+  issued_by TEXT NOT NULL, issued_at REAL NOT NULL, expires_at REAL NOT NULL, not_before REAL,
+  purposes_json TEXT NOT NULL, diseases_json TEXT, max_data_level TEXT NOT NULL,
+  cohort_ids_json TEXT, populations_json TEXT, dataset_version TEXT, policy_version TEXT,
+  max_epsilon REAL, note TEXT, created_at TEXT);
+CREATE INDEX IF NOT EXISTS research_permissions_requester
+  ON research_permissions(requester_id, expires_at);
+CREATE TABLE IF NOT EXISTS permission_revocations(
+  permission_id TEXT PRIMARY KEY REFERENCES research_permissions(permission_id),
+  revoked_at REAL NOT NULL, revoked_by TEXT NOT NULL, reason TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS permission_epsilon(
+  permission_id TEXT PRIMARY KEY REFERENCES research_permissions(permission_id),
+  epsilon_spent REAL NOT NULL, updated_at TEXT);
 CREATE TABLE IF NOT EXISTS disclosure_measurements(
   id INTEGER PRIMARY KEY AUTOINCREMENT, requester_id INTEGER NOT NULL, dataset_id TEXT NOT NULL,
   query_ref TEXT NOT NULL, cohort_json TEXT NOT NULL, variants_json TEXT NOT NULL,
@@ -459,6 +477,76 @@ class Store:
     def set_eps_spent(self, rid: int, dataset_id: str, value: float) -> None:
         self.x("INSERT OR REPLACE INTO epsilon_ledger VALUES(?,?,?,?)",
                (rid, dataset_id, value, now_iso()))
+
+    # ---- research permissions (app.core.permission) ---------------------------------
+    def add_research_permission(self, p: dict) -> None:
+        """Insert a grant. Terms are never updated afterwards."""
+        self.x(
+            "INSERT INTO research_permissions(permission_id,requester_id,organization_id,"
+            "issued_by,issued_at,expires_at,not_before,purposes_json,diseases_json,"
+            "max_data_level,cohort_ids_json,populations_json,dataset_version,policy_version,"
+            "max_epsilon,note,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (str(p["permission_id"]), int(p["requester_id"]), p.get("organization_id"),
+             str(p["issued_by"]), float(p["issued_at"]), float(p["expires_at"]),
+             p.get("not_before"), json.dumps(sorted(p.get("purposes") or [])),
+             None if p.get("diseases") is None else json.dumps(sorted(p["diseases"])),
+             str(p.get("max_data_level", "frequency")),
+             None if p.get("cohort_ids") is None else json.dumps(sorted(p["cohort_ids"])),
+             None if p.get("populations") is None else json.dumps(sorted(p["populations"])),
+             p.get("dataset_version"), p.get("policy_version"), p.get("max_epsilon"),
+             str(p.get("note", "")), now_iso()))
+
+    def revoke_research_permission(self, permission_id: str, revoked_at: float,
+                                   revoked_by: str, reason: str = "") -> bool:
+        """Append a revocation. Returns False when the grant was already revoked."""
+        if self.one("SELECT 1 FROM permission_revocations WHERE permission_id=?",
+                    (permission_id,)):
+            return False
+        self.x("INSERT INTO permission_revocations(permission_id,revoked_at,revoked_by,reason,"
+               "created_at) VALUES(?,?,?,?,?)",
+               (permission_id, float(revoked_at), str(revoked_by), str(reason), now_iso()))
+        return True
+
+    def research_permissions(self, requester_id: int | None = None) -> list[dict]:
+        """Grants with their revocation and consumption folded in, oldest first."""
+        sql = ("SELECT p.*, r.revoked_at, r.revoked_by, r.reason AS revocation_reason, "
+               "e.epsilon_spent FROM research_permissions p "
+               "LEFT JOIN permission_revocations r ON r.permission_id=p.permission_id "
+               "LEFT JOIN permission_epsilon e ON e.permission_id=p.permission_id")
+        args: tuple = ()
+        if requester_id is not None:
+            sql += " WHERE p.requester_id=?"
+            args = (int(requester_id),)
+        out = []
+        for row in self.q(sql + " ORDER BY p.issued_at", args):
+            out.append({
+                "permission_id": row["permission_id"], "requester_id": row["requester_id"],
+                "organization_id": row["organization_id"], "issued_by": row["issued_by"],
+                "issued_at": row["issued_at"], "expires_at": row["expires_at"],
+                "not_before": row["not_before"],
+                "purposes": json.loads(row["purposes_json"]),
+                "diseases": (None if row["diseases_json"] is None
+                             else json.loads(row["diseases_json"])),
+                "max_data_level": row["max_data_level"],
+                "cohort_ids": (None if row["cohort_ids_json"] is None
+                               else json.loads(row["cohort_ids_json"])),
+                "populations": (None if row["populations_json"] is None
+                                else json.loads(row["populations_json"])),
+                "dataset_version": row["dataset_version"],
+                "policy_version": row["policy_version"], "max_epsilon": row["max_epsilon"],
+                "epsilon_spent": float(row["epsilon_spent"] or 0.0),
+                "revoked_at": row["revoked_at"], "revoked_by": row["revoked_by"],
+                "revocation_reason": row["revocation_reason"], "note": row["note"] or "",
+            })
+        return out
+
+    def charge_permission_epsilon(self, permission_id: str, epsilon: float) -> float:
+        spent = self.one("SELECT epsilon_spent FROM permission_epsilon WHERE permission_id=?",
+                         (permission_id,))
+        total = float(spent["epsilon_spent"] if spent else 0.0) + float(epsilon)
+        self.x("INSERT OR REPLACE INTO permission_epsilon VALUES(?,?,?)",
+               (permission_id, total, now_iso()))
+        return total
 
     # ---- cumulative disclosure state (app.core.disclosure) --------------------------
     def add_disclosure_measurement(self, rid: int, dataset_id: str, m: dict) -> int:
