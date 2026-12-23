@@ -162,6 +162,11 @@ as it already composes consent, risk and the monitor:
 | `generalize`, `delay` | `escalate` to a human | `cumulative_disclosure_review` |
 | `allow` | pipeline continues unchanged | — |
 
+There is deliberately no *delay* action. Deferring a request would imply the answer becomes safe
+with the passage of time, and under this model it does not: the row space never decays, so a
+delayed query is exactly as disclosive whenever it is finally answered. Hiding that behind a timer
+would be the same mistake as the fifteen-minute window.
+
 Two rules keep it fair:
 
 * **Only answered releases are recorded.** A denied or held request teaches the requester nothing,
