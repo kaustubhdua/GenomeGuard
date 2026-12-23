@@ -1,7 +1,7 @@
 PY ?= .venv/bin/python
 PIP ?= .venv/bin/pip
 
-.PHONY: setup seed run test eval eval-smoke eval-cumulative eval-cumulative-smoke demo lint fetch-real real-trios eval-real fetch-duo federated bench ui-smoke non-demo-ui-smoke live-ui-smoke deploy-smoke
+.PHONY: setup seed run test eval eval-smoke eval-cumulative eval-cumulative-smoke demo lint fetch-real real-trios eval-real fetch-duo federated bench ui-smoke non-demo-ui-smoke live-ui-smoke deploy-smoke demo-relational
 
 setup:
 	python3 -m venv .venv
@@ -41,6 +41,13 @@ demo:
 		$(PY) -m uvicorn app.main:app --port 8765 > /tmp/gg-demo.log 2>&1 & echo $$! > /tmp/gg-demo.pid
 	sleep 8
 	GG_ADMIN_API_KEY=demo-admin-key $(PY) scripts/demo.py --base http://127.0.0.1:8765; code=$$?; kill `cat /tmp/gg-demo.pid`; exit $$code
+
+demo-relational:
+	rm -f /tmp/gg-relational.sqlite3
+	GG_DB_PATH=/tmp/gg-relational.sqlite3 GG_ADMIN_API_KEY=demo-admin-key PYTHONPATH=backend \
+		$(PY) -m uvicorn app.main:app --port 8766 > /tmp/gg-relational.log 2>&1 & echo $$! > /tmp/gg-relational.pid
+	sleep 8
+	GG_ADMIN_API_KEY=demo-admin-key $(PY) scripts/demo_relational.py --base http://127.0.0.1:8766; code=$$?; kill `cat /tmp/gg-relational.pid`; exit $$code
 
 # --- real open data (run on YOUR machine; needs internet). See backend/app/data/real.py ---
 fetch-real:

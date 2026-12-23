@@ -108,6 +108,7 @@ The service applies a deterministic request pipeline: request validation, policy
 
 - [Cumulative relational disclosure control](docs/cumulative-disclosure.md)
 - [Self-expiring research permissions](docs/research-permissions.md)
+- [Three-minute demo script](docs/demo-script.md), including the two-institution relational walkthrough (`make demo-relational`)
 - [Research discovery and literature-search boundaries](docs/research-discovery.md)
 - [Open Targets gene–disease evidence integration](docs/open-targets-integration.md)
 - [Architecture](docs/architecture.md)
