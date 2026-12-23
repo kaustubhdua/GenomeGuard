@@ -57,6 +57,11 @@ CREATE TABLE IF NOT EXISTS decisions(id INTEGER PRIMARY KEY AUTOINCREMENT, reque
   private_json TEXT, release_json TEXT);
 CREATE TABLE IF NOT EXISTS epsilon_ledger(requester_id INTEGER, dataset_id TEXT,
   epsilon_spent REAL, updated_at TEXT, PRIMARY KEY(requester_id, dataset_id));
+CREATE TABLE IF NOT EXISTS disclosure_measurements(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, requester_id INTEGER NOT NULL, dataset_id TEXT NOT NULL,
+  query_ref TEXT NOT NULL, cohort_json TEXT NOT NULL, variants_json TEXT NOT NULL,
+  fidelity REAL NOT NULL, record_level INTEGER NOT NULL, ts REAL NOT NULL, created_at TEXT);
+CREATE INDEX IF NOT EXISTS disclosure_requester ON disclosure_measurements(requester_id, dataset_id);
 CREATE TABLE IF NOT EXISTS audit_log(idx INTEGER PRIMARY KEY, ts TEXT, actor TEXT, action TEXT,
   payload_json TEXT, prev_hash TEXT, hash TEXT);
 CREATE TABLE IF NOT EXISTS donor_access(id INTEGER PRIMARY KEY AUTOINCREMENT, donor_id INTEGER,
@@ -355,6 +360,15 @@ class Store:
         return self.q("SELECT id,name,role,credential_level,institution,created_at,frozen_at "
                       "FROM requesters ORDER BY id")
 
+    def requester_ids_in_organization(self, organization_id: str) -> list[int]:
+        """Requesters sharing one organization, i.e. colleagues who can pool released answers.
+
+        Used by the cumulative disclosure firewall to assess a coalition rather than one account.
+        """
+        rows = self.q("SELECT id FROM requesters WHERE organization_id=? ORDER BY id",
+                      (organization_id,))
+        return [int(r["id"]) for r in rows]
+
     def set_frozen(self, rid: int, frozen: bool) -> None:
         self.x("UPDATE requesters SET frozen_at=? WHERE id=?", (now_iso() if frozen else None, rid))
 
@@ -445,6 +459,37 @@ class Store:
     def set_eps_spent(self, rid: int, dataset_id: str, value: float) -> None:
         self.x("INSERT OR REPLACE INTO epsilon_ledger VALUES(?,?,?,?)",
                (rid, dataset_id, value, now_iso()))
+
+    # ---- cumulative disclosure state (app.core.disclosure) --------------------------
+    def add_disclosure_measurement(self, rid: int, dataset_id: str, m: dict) -> int:
+        """Persist one answered release so the knowledge state survives a restart."""
+        return self.x(
+            "INSERT INTO disclosure_measurements(requester_id,dataset_id,query_ref,cohort_json,"
+            "variants_json,fidelity,record_level,ts,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            (rid, dataset_id, str(m["query_ref"]), json.dumps(m["cohort"]),
+             json.dumps(m["variants"]), float(m["fidelity"]), int(bool(m["record_level"])),
+             float(m["ts"]), now_iso()))
+
+    def disclosure_measurements(self, dataset_id: str,
+                                rid: int | None = None) -> dict[str, list[dict]]:
+        """Stored measurements grouped by principal key (the requester id as a string)."""
+        sql = ("SELECT requester_id,query_ref,cohort_json,variants_json,fidelity,record_level,ts "
+               "FROM disclosure_measurements WHERE dataset_id=?")
+        args: tuple = (dataset_id,)
+        if rid is not None:
+            sql += " AND requester_id=?"
+            args = (dataset_id, rid)
+        out: dict[str, list[dict]] = {}
+        for r in self.q(sql + " ORDER BY ts", args):
+            out.setdefault(str(r["requester_id"]), []).append({
+                "query_ref": r["query_ref"], "cohort": json.loads(r["cohort_json"]),
+                "variants": json.loads(r["variants_json"]), "fidelity": float(r["fidelity"]),
+                "record_level": bool(r["record_level"]), "ts": float(r["ts"])})
+        return out
+
+    def clear_disclosure_measurements(self, rid: int, dataset_id: str) -> None:
+        self.x("DELETE FROM disclosure_measurements WHERE requester_id=? AND dataset_id=?",
+               (rid, dataset_id))
 
     def add_alert(self, rid: int, kind: str, score: float, details: dict, action: str) -> int:
         return self.x("INSERT INTO alerts(requester_id,ts,kind,score,details_json,action_taken) "
