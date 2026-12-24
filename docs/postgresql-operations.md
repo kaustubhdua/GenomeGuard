@@ -60,3 +60,34 @@ bash scripts/postgres_backup_restore_check.sh
 ```
 
 The script refuses a non-empty restore target, verifies server/database identity, checks the `genomeguard_runtime` schema and verifies the restored audit chain.
+
+## Verifying the backend before you trust it
+
+The PostgreSQL path has its own test suite -- schema migrations, append-only audit storage, tenant
+row-level security, backup and restore -- and it **skips** unless `GG_TEST_DATABASE_URL` points at
+a real PostgreSQL. For a disposable local cluster and a full run:
+
+```bash
+eval "$(scripts/pg_test_db.sh)"
+make test-postgres
+```
+
+`make test-postgres` fails rather than skipping when no database is configured. That is deliberate.
+These tests cover the production persistence layer and skipped so quietly that nothing in the
+repository explained how to run them, with two consequences that only surfaced when they were
+finally run end to end:
+
+- Two tests asserted a hardcoded list of applied migrations, `[1 ... 12]`. Migrations 013 and 014
+  were added some commits later and nothing went red, because the assertions were never evaluated.
+  They now derive the expected set from the migration directory using the same glob
+  `postgres_store` uses, so the question asked is "every migration on disk has been applied"
+  rather than "exactly these twelve", and it cannot go stale again.
+- The tenant-RLS test created a database role and dropped it in a `finally` block **without
+  committing**, so the drop was rolled back and the role survived. The test therefore passed once
+  against a virgin database and failed on every subsequent run with `role already exists`. Its
+  sibling cohort-RLS test had always committed; this one had not. It now commits, and clears any
+  role left behind by a killed run before creating its own.
+
+Neither was a defect in the product. Both were defects in the evidence, which is worse in the sense
+that matters: a test that cannot fail is not protecting anything, and a suite that only passes
+against a fresh database will not survive contact with CI.

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -230,11 +231,25 @@ def test_postgres_mutation_lock_prevents_concurrent_budget_lost_updates(pg_store
             store.close()
 
 
+def _expected_migration_versions() -> list[int]:
+    """Every migration on disk, discovered the way `postgres_store` discovers them.
+
+    This was a hardcoded `[1, ..., 12]` in both callers. Because these tests only run when
+    GG_TEST_DATABASE_URL points at a real PostgreSQL, and they skip otherwise, that list went stale
+    the moment migrations 013 and 014 were added and nothing failed for several sessions. Deriving
+    it from the same glob the loader uses turns "exactly these twelve" into the question actually
+    worth asking -- every migration in the directory has been applied, whatever has been added
+    since -- and it cannot rot again.
+    """
+    directory = Path(__file__).resolve().parents[1] / "migrations"
+    return sorted(int(path.name[:3]) for path in directory.glob("[0-9][0-9][0-9]_*.sql"))
+
+
 def test_postgres_bootstrap_installs_standalone_reference_schema(pg_store):
     versions = [row["version"] for row in pg_store.q(
         "SELECT version FROM schema_migrations ORDER BY version"
     )]
-    assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    assert versions == _expected_migration_versions()
     tables = {
         row["table_name"] for row in pg_store.q(
             "SELECT table_name FROM information_schema.tables "
@@ -606,13 +621,26 @@ def test_postgres_native_migrations_are_idempotent(pg_store):
         versions = [row["version"] for row in reopened.q(
             "SELECT version FROM schema_migrations ORDER BY version"
         )]
-        assert versions == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        # Reopening must not reapply or duplicate anything: same set, still one row each.
+        assert versions == _expected_migration_versions()
+        assert len(versions) == len(set(versions))
     finally:
         reopened.close()
 
 
 
 def test_postgres_rls_isolates_tenants_and_requires_explicit_admin_context(pg_store):
+    # A run killed between CREATE and the cleanup would otherwise wedge this test permanently
+    # against that database, which is too sharp an edge for a role name only this test uses.
+    # The role holds grants, so DROP ROLE needs DROP OWNED BY first -- and that errors when the
+    # role is absent, hence the existence check rather than a plain IF EXISTS.
+    pg_store.connection.execute(
+        "DO $$ BEGIN "
+        "IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='gg_tenant_isolation_test_role') THEN "
+        "EXECUTE 'DROP OWNED BY gg_tenant_isolation_test_role'; "
+        "EXECUTE 'DROP ROLE gg_tenant_isolation_test_role'; "
+        "END IF; END $$;")
+    pg_store.connection.commit()
     pg_store.connection.execute("CREATE ROLE gg_tenant_isolation_test_role NOLOGIN")
     try:
         pg_store.connection.execute(
@@ -715,6 +743,11 @@ def test_postgres_rls_isolates_tenants_and_requires_explicit_admin_context(pg_st
         pg_store.connection.execute("RESET ROLE")
         pg_store.connection.execute("DROP OWNED BY gg_tenant_isolation_test_role")
         pg_store.connection.execute("DROP ROLE IF EXISTS gg_tenant_isolation_test_role")
+        # Without this the drop is rolled back and the role survives, so the next run fails at
+        # CREATE ROLE with "already exists". The sibling cohort-RLS test below has always
+        # committed here; this one did not, and because these tests skip unless
+        # GG_TEST_DATABASE_URL is set, nothing ever ran twice to notice.
+        pg_store.connection.commit()
 
 
 

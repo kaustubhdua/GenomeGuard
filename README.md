@@ -90,6 +90,19 @@ make eval-smoke
 make demo
 ```
 
+`make test` runs against SQLite. The tests for the **production** persistence layer -- PostgreSQL
+schema migrations, append-only audit storage, and tenant row-level security -- skip unless
+`GG_TEST_DATABASE_URL` points at a real PostgreSQL. For a disposable local cluster:
+
+```bash
+eval "$(scripts/pg_test_db.sh)"
+make test-postgres
+```
+
+Unlike `make test`, that target **fails** rather than skipping when no database is configured,
+which is deliberate: these tests covered the production backend and skipped so quietly that two of
+them went stale for several commits without anything going red.
+
 The CI workflows also exercise API behavior, evaluation scenarios, browser routes, responsive layouts, accessibility checks, and selected interoperability/security validations. Results belong to the exact commit and workflow that produced them; a passing CI run does not establish that a hosted deployment is working.
 
 For optional public-genotype research evaluation, see [Real-data evaluation](docs/real-data.md). Review the data source, cohort build settings, and provenance before running it.
