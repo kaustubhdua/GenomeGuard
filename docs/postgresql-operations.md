@@ -135,3 +135,26 @@ It was confirmed to fail with the fix reverted and pass with it restored.
 
 The blunt lesson: the deployment configuration had never been run, only its components. Tests
 passing against the convenient configuration said nothing about the documented one.
+
+## What the rehearsal established
+
+Running the documented deployment end to end -- `genomeguard_owner` applying migrations,
+`genomeguard_runtime` serving requests, neither superuser nor `BYPASSRLS` -- confirmed the
+following, each by observation rather than by reading the code:
+
+- **The app boots and serves on PostgreSQL.** `/health`, `/health/live`, `/anomalies`, `/requests`
+  and `/audit` all answer 200 as the least-privilege runtime role.
+- **`scripts/demo.py` passes against it**, including the cumulative-disclosure decisions, the
+  copilot tool calls and the audit chain, which verified over 73 entries.
+- **Two startup guards fail closed, as intended.** Pointed at an unmigrated database the app
+  refuses to start (`PostgreSQL schema is not migrated`) rather than creating tables; pointed at a
+  superuser it refuses to run at all (`runtime principal is over-privileged`).
+- **The audit log is immutable at the database level.** The runtime role holds exactly `INSERT`
+  and `SELECT` on `audit_log` -- no `UPDATE`, no `DELETE`.
+
+That last one has a consequence worth stating plainly: **the tamper demonstration cannot work
+against a correctly privileged PostgreSQL.** With `GG_ALLOW_TAMPER_DEMO=true` the endpoint is
+refused by PostgreSQL with `permission denied for table audit_log`, because the runtime principal
+has no privilege to rewrite history. The demo's tamper step is a development-store affordance, and
+its failure here is the append-only guarantee being enforced by the database rather than merely
+asserted by the application. Do not "fix" it by granting `UPDATE`.
