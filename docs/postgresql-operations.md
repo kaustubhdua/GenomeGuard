@@ -91,3 +91,15 @@ finally run end to end:
 Neither was a defect in the product. Both were defects in the evidence, which is worse in the sense
 that matters: a test that cannot fail is not protecting anything, and a suite that only passes
 against a fresh database will not survive contact with CI.
+
+**Why CI did not catch the first one.** It would have. `ci.yml` runs this suite against a
+`postgres:16` service, and the stale migration list would have failed there the moment 013 landed.
+But that workflow triggered only on `main` and two named feature branches, so fourteen commits of
+work on a `claude/**` branch were checked by the Beacon, FHIR, deployment-config and security
+workflows -- all of which do run on any branch -- and not by the only workflow covering the
+production persistence layer. The defect would have surfaced on reaching `main`, which is the
+worst place to find it. `claude/**` is now in that workflow's push branches.
+
+The second one CI could not have caught at all: its service container is a fresh database every
+run, so a role that leaks between runs is invisible there by construction. Only running the suite
+twice against the same database exposes it, which is what `scripts/pg_test_db.sh` makes easy.

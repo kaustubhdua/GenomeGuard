@@ -1,7 +1,12 @@
 name: ci
 on:
   push:
-    branches: [main, feat/institutional-production-controls, fix/main-release-acceptance-blockers]
+    # claude/** is here because the PostgreSQL suite lives in this workflow and nowhere
+    # else. Without it, development branches are checked by the Beacon, FHIR, deployment
+    # and security workflows but NOT by the one covering the production persistence layer,
+    # so a migration-list assertion that had gone stale survived fourteen commits and
+    # would only have failed on reaching main.
+    branches: [main, feat/institutional-production-controls, fix/main-release-acceptance-blockers, 'claude/**']
   pull_request:
     branches: [main, feat/remove-supabase-runtime]
   workflow_dispatch:
