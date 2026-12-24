@@ -12,6 +12,8 @@ the published numbers are reproduced. `make eval-arms` does that.
 
 from __future__ import annotations
 
+import itertools
+
 import numpy as np
 import pytest
 
@@ -19,8 +21,12 @@ from app.core.dataset import Dataset
 from app.core.params import DEFAULT
 from redteam.arms import (
     ARMS,
+    ATTACKS,
     _rbac_release,
+    _triangulation_steps,
     _true_frequencies,
+    attack_under_arm,
+    attacks_under_arm,
     benign_under_arm,
     differencing_under_arm,
     scalability,
@@ -168,3 +174,80 @@ def test_every_arm_is_measured_on_the_same_traffic(benign):
     """A comparison across different workloads would not be one."""
     assert len({benign[a]["queries"] for a in ARMS}) == 1
     assert len({benign[a]["sessions"] for a in ARMS}) == 1
+
+
+# ------------------------------------------------------------- the broader threat model
+# The leakage column was driven by one attack family. Three now share it, and the headline is the
+# WORST of them, because an arm is only as strong as the family it handles worst.
+def _atk(ds, arm, attack, trials=3):
+    return attack_under_arm(ds, arm, attack=attack, trials=trials, victims=8)
+
+
+@pytest.mark.parametrize("attack", ATTACKS)
+def test_every_attack_family_leaks_under_rbac_and_none_under_the_firewall(ds, attack):
+    """The ordering the whole comparison rests on, now per family rather than once overall."""
+    assert _atk(ds, "rbac", attack)["leakage_fraction"] == 1.0
+    assert _atk(ds, "cumulative", attack)["leakage_fraction"] == 0.0
+
+
+def test_triangulation_contains_no_pair_differing_by_one_person():
+    """The claim the triangulation family rests on, measured rather than asserted.
+
+    If any two of its cohorts differed by a single person, the attack would just be differencing
+    wearing a hat, and it would prove nothing a differencing detector could not already catch.
+    """
+    data = Dataset.synthetic(n_donors=400, n_variants=300, n_families=60, seed=1337)
+    for trial in range(6):
+        steps, _ = _triangulation_steps(data, np.random.default_rng(trial + 5), 8, 200)
+        cohorts = [c for _, _, c, _ in steps]
+        diffs = [len(a ^ b) for a, b in itertools.combinations(cohorts, 2)]
+        assert min(diffs) > 1, "a subtractable pair crept into the triangulation script"
+
+
+def test_triangulation_resolves_people_the_attacker_never_named():
+    """Its distinctive damage: the constraints span the pool, so bystanders fall out of answers
+    that never mentioned them. Differencing asks about one named victim at a time and does not do
+    this, which is why one family alone understated the threat."""
+    data = Dataset.synthetic(n_donors=400, n_variants=300, n_families=60, seed=1337)
+    tri = _atk(data, "rbac", "triangulation")
+    dif = _atk(data, "rbac", "differencing")
+    assert tri["mean_bystanders_resolved"] > 10
+    assert dif["mean_bystanders_resolved"] == 0
+
+
+def test_the_weaker_arms_refuse_nothing_at_all_under_triangulation():
+    """Every triangulation query is an ordinary aggregate over half a pool, so the per-query ladder
+    and the behavioural monitor have nothing to object to. They score a perfect zero."""
+    data = Dataset.synthetic(n_donors=400, n_variants=300, n_families=60, seed=1337)
+    for arm in ("rbac", "per_query", "windowed"):
+        d = _atk(data, arm, "triangulation")
+        assert d["median_queries_refused"] == 0
+        assert d["detection_rate"] == 0.0
+
+
+def test_collusion_is_caught_only_because_the_coalition_is_judged_jointly():
+    """Neither account's own history holds a subtractable pair; the pair exists only across them.
+    This is what tells us the coalition wiring actually holds rather than merely existing."""
+    data = Dataset.synthetic(n_donors=400, n_variants=300, n_families=60, seed=1337)
+    assert _atk(data, "cumulative", "collusion")["leakage_fraction"] == 0.0
+    assert _atk(data, "rbac", "collusion")["leakage_fraction"] == 1.0
+
+
+def test_the_headline_leakage_is_the_worst_family_not_the_average(ds):
+    """Averaging over families would let an arm hide a total failure against one behind success
+    against the others."""
+    roll = attacks_under_arm(ds, "rbac", trials=2, victims=8)
+    assert set(roll["by_attack"]) == set(ATTACKS)
+    assert roll["leakage_fraction"] == max(
+        d["leakage_fraction"] for d in roll["by_attack"].values())
+    assert roll["worst_attack"] in ATTACKS
+
+
+def test_the_new_attacks_are_reproducible(ds):
+    """Every field except the timings, which are wall-clock and cannot repeat exactly."""
+    timing = {"latency_p50_ms", "latency_p95_ms"}
+    for attack in ATTACKS:
+        a = attack_under_arm(ds, "cumulative", attack=attack, trials=2, seed=7)
+        b = attack_under_arm(ds, "cumulative", attack=attack, trials=2, seed=7)
+        assert {k: v for k, v in a.items() if k not in timing} == \
+               {k: v for k, v in b.items() if k not in timing}

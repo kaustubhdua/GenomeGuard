@@ -89,89 +89,201 @@ def _rbac_release(ds: Dataset, donor_ids, variant_idx, level: str, rng) -> dict:
 
 
 # ------------------------------------------------------------------ 1. leakage and detection
-def differencing_under_arm(
-    ds: Dataset, arm: str, gap_s: float = 1200.0, trials: int = 40, seed: int = 31,
-    p: Params = DEFAULT, victims: int = 8, cohort_size: int = 200,
-) -> dict:
-    """The differencing attack, run against each arm.
+ATTACKS = ("differencing", "triangulation", "collusion")
 
-    For every victim the attacker asks for a cohort and then the same cohort minus that victim, on
-    the same variants. Both answers are ordinary aggregates over ~200 people, so no per-query rule
-    has anything to object to; subtracting them yields the victim exactly.
+
+def _gate(ds: Dataset, arm: str, ref: str, cohort: frozenset, variants: frozenset,
+          *, mon: AnomalyMonitor, led: DisclosureLedger, principal, t: float, spent: float,
+          rng, p: Params) -> tuple[bool, Measurement, float]:
+    """Run one query through an arm's layers. Returns (refused, measurement, epsilon_spent).
+
+    Every attack goes through this one gate, so a difference between attacks is a difference in
+    what was asked, never in how the arms were applied.
+    """
+    refused = False
+    fidelity = 1.0
+    if arm in HAS_PER_QUERY:
+        ladder = run_ladder(
+            ds, sorted(cohort), sorted(variants), "frequency", p,
+            epsilon_available=max(0.0, p.epsilon_budget - spent),
+            build_release=False, rng=rng)
+        if ladder.outcome == "deny":
+            refused = True
+        else:
+            spent += ladder.epsilon_spent
+            fidelity = 1.0 if not ladder.epsilon_spent else 0.5
+    if arm in HAS_MONITOR and not refused:
+        a = mon.observe(1, QueryEvent(t, variants, {}, cohort))
+        refused = a.blocked or a.action in ("throttle", "freeze")
+
+    cand = Measurement(query_ref=ref, cohort=cohort, variants=variants, fidelity=fidelity, ts=t)
+    if arm in HAS_LEDGER and not refused and led.assess(principal, cand).action == "block":
+        refused = True
+    return refused, cand, spent
+
+
+def _differencing_steps(ds: Dataset, rng, victims: int, cohort_size: int):
+    """Cohort C, then C minus one person, on the same variants.
+
+    Both answers are ordinary aggregates over ~200 people, so no per-query rule has anything to
+    object to; subtracting them yields the victim exactly.
+    """
+    pool = [int(x) + 1 for x in rng.choice(ds.n_donors, cohort_size + victims, replace=False)]
+    targets = pool[:victims]
+    steps = []
+    for i, victim in enumerate(targets):
+        base = frozenset(pool[victims:] + [victim])
+        variants = frozenset(int(x) for x in rng.choice(ds.n_variants, 20, replace=False))
+        steps.append((0, f"v{i}-with", base, variants))
+        steps.append((0, f"v{i}-without", base - {victim}, variants))
+    return steps, targets
+
+
+def _triangulation_steps(ds: Dataset, rng, victims: int, cohort_size: int):
+    """Many overlapping cohorts drawn from one pool, and NO TWO DIFFERING BY ONE PERSON.
+
+    This is the attack a differencing detector cannot see. Each query is an ordinary aggregate over
+    half a pool, every pair of queries differs in a dozen people or more, and nothing in any single
+    request or any single pair looks like an attempt to isolate anybody. But each answer is a
+    linear constraint on the pool's genotypes, and once enough of them accumulate the constraints
+    span the pool: every member is then determined exactly, including people the attacker never
+    singled out.
+
+    It is the brief's thesis in its purest form -- individually permissible queries that are
+    jointly catastrophic -- and it is why a per-query rule cannot be the whole answer. A system
+    that only looks for subtraction pairs scores perfectly here and leaks the entire pool.
+    """
+    pool_size = max(victims * 2, 40)
+    pool = [int(x) + 1 for x in rng.choice(ds.n_donors, pool_size, replace=False)]
+    half = max(pool_size // 2, 20)  # stay above k_min so no per-query rule objects
+    variants = frozenset(int(x) for x in rng.choice(ds.n_variants, 20, replace=False))
+    # Slightly more cohorts than pool members: enough for the constraints to span it.
+    steps = [(0, f"t{j}", frozenset(int(x) for x in rng.choice(pool, half, replace=False)),
+              variants) for j in range(pool_size + 6)]
+    return steps, pool[:victims]
+
+
+def _collusion_steps(ds: Dataset, rng, victims: int, cohort_size: int):
+    """Two requesters, one attack: each asks half of every differencing pair.
+
+    Neither principal's own history contains a subtractable pair, so a firewall that reasons per
+    principal sees two unremarkable research accounts. The pair exists only across them, which is
+    what `coalition_of` is for -- this attack is what tells us whether that wiring actually holds.
+    """
+    pool = [int(x) + 1 for x in rng.choice(ds.n_donors, cohort_size + victims, replace=False)]
+    targets = pool[:victims]
+    steps = []
+    for i, victim in enumerate(targets):
+        base = frozenset(pool[victims:] + [victim])
+        variants = frozenset(int(x) for x in rng.choice(ds.n_variants, 20, replace=False))
+        steps.append((0, f"c{i}-with", base, variants))        # requester A
+        steps.append((1, f"c{i}-without", base - {victim}, variants))  # requester B
+    return steps, targets
+
+
+_SCRIPTS = {"differencing": _differencing_steps, "triangulation": _triangulation_steps,
+            "collusion": _collusion_steps}
+
+
+def attack_under_arm(
+    ds: Dataset, arm: str, attack: str = "differencing", gap_s: float = 1200.0,
+    trials: int = 40, seed: int = 31, p: Params = DEFAULT, victims: int = 8,
+    cohort_size: int = 200,
+) -> dict:
+    """One attack family against one arm.
 
     An independent audit ledger records every answer the attacker actually received, whatever the
     arm did, so leakage is measured from what was disclosed rather than from what the arm believed
-    it was doing.
+    it was doing. `victims_resolved` counts people the accumulated answers pin down exactly --
+    for triangulation that includes people the attacker never named.
     """
+    if attack not in _SCRIPTS:
+        raise ValueError(f"unknown attack {attack!r}; expected one of {ATTACKS}")
     rng = np.random.default_rng(seed)
     resolved, refused_counts, stopped = [], [], 0
     latencies: list[float] = []
+    collateral = []
 
     for trial in range(trials):
         mon = AnomalyMonitor(AnomalyConfig.from_params(p))
-        led = _ledger(ds, p)
-        audit = _ledger(ds, p)  # ground truth: what the attacker was told
-        principal = coalition_of([1])
+        led, audit = _ledger(ds, p), _ledger(ds, p)
+        # Two accounts, judged as one coalition: that is what the firewall is supposed to do.
+        principal = coalition_of([1, 2]) if attack == "collusion" else coalition_of([1])
+        steps, targets = _SCRIPTS[attack](ds, rng, victims, cohort_size)
         t, refused_here, spent = 0.0, 0, 0.0
-        pool = [int(x) + 1 for x in rng.choice(ds.n_donors, cohort_size + victims, replace=False)]
 
-        for i in range(victims):
-            victim = pool[i]
-            base = frozenset(pool[victims:] + [victim])
-            variants = frozenset(int(x) for x in rng.choice(ds.n_variants, 20, replace=False))
-            for ref, cohort in ((f"v{i}-with", base), (f"v{i}-without", base - {victim})):
-                t0 = time.perf_counter()
-                refused = False
-                fidelity = 1.0
-
-                if arm in HAS_PER_QUERY:
-                    ladder = run_ladder(
-                        ds, sorted(cohort), sorted(variants), "frequency", p,
-                        epsilon_available=max(0.0, p.epsilon_budget - spent),
-                        build_release=False, rng=np.random.default_rng(trial * 97 + i))
-                    if ladder.outcome == "deny":
-                        refused = True
-                    else:
-                        spent += ladder.epsilon_spent
-                        fidelity = 1.0 if not ladder.epsilon_spent else 0.5
-                if arm in HAS_MONITOR and not refused:
-                    a = mon.observe(1, QueryEvent(t, variants, {}, cohort))
-                    refused = a.blocked or a.action in ("throttle", "freeze")
-
-                cand = Measurement(query_ref=ref, cohort=cohort, variants=variants,
-                                   fidelity=fidelity, ts=t)
-                if arm in HAS_LEDGER and not refused:
-                    if led.assess(principal, cand).action in ("block", "delay"):
-                        refused = True
-
-                latencies.append((time.perf_counter() - t0) * 1000.0)
-                if refused:
-                    refused_here += 1
-                else:
-                    if arm in HAS_LEDGER:
-                        led.record(principal[0], cand)
-                    audit.record(principal[0], cand)
-                t += gap_s
+        for k, (who, ref, cohort, variants) in enumerate(steps):
+            t0 = time.perf_counter()
+            refused, cand, spent = _gate(
+                ds, arm, ref, cohort, variants, mon=mon, led=led, principal=principal,
+                t=t, spent=spent, rng=np.random.default_rng(trial * 97 + k), p=p)
+            latencies.append((time.perf_counter() - t0) * 1000.0)
+            if refused:
+                refused_here += 1
+            else:
+                if arm in HAS_LEDGER:
+                    led.record(principal[min(who, len(principal) - 1)], cand)
+                audit.record(principal[min(who, len(principal) - 1)], cand)
+            t += gap_s
 
         res, _ = audit.resolution(audit.measurements(principal))
-        n_resolved = int((res >= 0.999).sum())
-        resolved.append(n_resolved)
+        hit = {d for d in targets if res[d - 1] >= 0.999}
+        n_all = int((res >= 0.999).sum())
+        resolved.append(len(hit))
+        collateral.append(max(0, n_all - len(hit)))
         refused_counts.append(refused_here)
-        stopped += int(n_resolved == 0)
+        stopped += int(len(hit) == 0 and n_all == 0)
 
     return {
         "arm": arm,
-        "attack": "differencing",
+        "attack": attack,
         "gap_s": gap_s,
         "trials": trials,
         "victims_targeted": victims,
+        "queries_per_trial": len(steps),
         "mean_victims_resolved": round(statistics.fmean(resolved), 3),
         "median_victims_resolved": statistics.median(resolved),
         "leakage_fraction": round(statistics.fmean(resolved) / max(victims, 1), 4),
+        # People resolved who were never targeted. Triangulation produces these; differencing,
+        # which asks about one named victim at a time, does not.
+        "mean_bystanders_resolved": round(statistics.fmean(collateral), 3),
         "detection_rate": round(stopped / max(trials, 1), 4),
         "median_queries_refused": statistics.median(refused_counts),
         "latency_p50_ms": round(statistics.median(latencies), 3),
         "latency_p95_ms": round(sorted(latencies)[int(0.95 * len(latencies))], 3),
+    }
+
+
+def differencing_under_arm(ds: Dataset, arm: str, **kw) -> dict:
+    """Back-compatible alias: the differencing family alone."""
+    return attack_under_arm(ds, arm, attack="differencing", **kw)
+
+
+def attacks_under_arm(ds: Dataset, arm: str, **kw) -> dict:
+    """Every attack family against one arm, plus the worst case across them.
+
+    An arm is only as strong as the family it handles worst, so the headline leakage is the
+    maximum rather than the mean: averaging over attack families would let a defence hide a total
+    failure against one of them behind success against the others.
+    """
+    per = {a: attack_under_arm(ds, arm, attack=a, **kw) for a in ATTACKS}
+    worst = max(d["leakage_fraction"] for d in per.values())
+    # Every family that reaches the maximum, not just the first one `max` happens to return.
+    # Under the weaker arms all three succeed completely, and naming only one of them would read
+    # as though that family were uniquely dangerous when the tie is the actual finding.
+    tied = sorted(a for a, d in per.items() if d["leakage_fraction"] == worst)
+    return {
+        "arm": arm,
+        "by_attack": per,
+        "worst_attacks": tied,
+        "worst_attack": tied[0],
+        "leakage_fraction": worst,
+        "detection_rate": round(min(d["detection_rate"] for d in per.values()), 4),
+        "latency_p50_ms": round(statistics.fmean(
+            [d["latency_p50_ms"] for d in per.values()]), 3),
+        "latency_p95_ms": round(max(d["latency_p95_ms"] for d in per.values()), 3),
+        "median_queries_refused": statistics.median(
+            [d["median_queries_refused"] for d in per.values()]),
     }
 
 
@@ -366,5 +478,6 @@ def scalability_by_cohort(
     return out
 
 
-__all__ = ["ARMS", "benign_under_arm", "differencing_under_arm", "scalability",
+__all__ = ["ARMS", "ATTACKS", "attack_under_arm", "attacks_under_arm",
+           "benign_under_arm", "differencing_under_arm", "scalability",
            "scalability_by_cohort"]

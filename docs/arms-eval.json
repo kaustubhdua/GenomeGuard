@@ -1,6 +1,6 @@
 {
   "meta": {
-    "generated_at": "2026-12-23T21:24:33+00:00",
+    "generated_at": "2026-12-24T05:58:01+00:00",
     "seed": 1337,
     "donors": 600,
     "variants": 800,
@@ -14,59 +14,259 @@
   "attack": {
     "rbac": {
       "arm": "rbac",
-      "attack": "differencing",
-      "gap_s": 1200.0,
-      "trials": 40,
-      "victims_targeted": 8,
-      "mean_victims_resolved": 8.0,
-      "median_victims_resolved": 8.0,
+      "by_attack": {
+        "differencing": {
+          "arm": "rbac",
+          "attack": "differencing",
+          "gap_s": 1200.0,
+          "trials": 40,
+          "victims_targeted": 8,
+          "queries_per_trial": 16,
+          "mean_victims_resolved": 8.0,
+          "median_victims_resolved": 8.0,
+          "leakage_fraction": 1.0,
+          "mean_bystanders_resolved": 0.0,
+          "detection_rate": 0.0,
+          "median_queries_refused": 0.0,
+          "latency_p50_ms": 0.007,
+          "latency_p95_ms": 0.035
+        },
+        "triangulation": {
+          "arm": "rbac",
+          "attack": "triangulation",
+          "gap_s": 1200.0,
+          "trials": 40,
+          "victims_targeted": 8,
+          "queries_per_trial": 46,
+          "mean_victims_resolved": 8.0,
+          "median_victims_resolved": 8.0,
+          "leakage_fraction": 1.0,
+          "mean_bystanders_resolved": 32.0,
+          "detection_rate": 0.0,
+          "median_queries_refused": 0.0,
+          "latency_p50_ms": 0.007,
+          "latency_p95_ms": 0.013
+        },
+        "collusion": {
+          "arm": "rbac",
+          "attack": "collusion",
+          "gap_s": 1200.0,
+          "trials": 40,
+          "victims_targeted": 8,
+          "queries_per_trial": 16,
+          "mean_victims_resolved": 8.0,
+          "median_victims_resolved": 8.0,
+          "leakage_fraction": 1.0,
+          "mean_bystanders_resolved": 0.0,
+          "detection_rate": 0.0,
+          "median_queries_refused": 0.0,
+          "latency_p50_ms": 0.007,
+          "latency_p95_ms": 0.035
+        }
+      },
+      "worst_attacks": [
+        "collusion",
+        "differencing",
+        "triangulation"
+      ],
+      "worst_attack": "collusion",
       "leakage_fraction": 1.0,
       "detection_rate": 0.0,
-      "median_queries_refused": 0.0,
-      "latency_p50_ms": 0.001,
-      "latency_p95_ms": 0.007
+      "latency_p50_ms": 0.007,
+      "latency_p95_ms": 0.035,
+      "median_queries_refused": 0.0
     },
     "per_query": {
       "arm": "per_query",
-      "attack": "differencing",
-      "gap_s": 1200.0,
-      "trials": 40,
-      "victims_targeted": 8,
-      "mean_victims_resolved": 8.0,
-      "median_victims_resolved": 8.0,
+      "by_attack": {
+        "differencing": {
+          "arm": "per_query",
+          "attack": "differencing",
+          "gap_s": 1200.0,
+          "trials": 40,
+          "victims_targeted": 8,
+          "queries_per_trial": 16,
+          "mean_victims_resolved": 8.0,
+          "median_victims_resolved": 8.0,
+          "leakage_fraction": 1.0,
+          "mean_bystanders_resolved": 0.0,
+          "detection_rate": 0.0,
+          "median_queries_refused": 0.0,
+          "latency_p50_ms": 0.194,
+          "latency_p95_ms": 0.305
+        },
+        "triangulation": {
+          "arm": "per_query",
+          "attack": "triangulation",
+          "gap_s": 1200.0,
+          "trials": 40,
+          "victims_targeted": 8,
+          "queries_per_trial": 46,
+          "mean_victims_resolved": 8.0,
+          "median_victims_resolved": 8.0,
+          "leakage_fraction": 1.0,
+          "mean_bystanders_resolved": 32.0,
+          "detection_rate": 0.0,
+          "median_queries_refused": 0.0,
+          "latency_p50_ms": 0.127,
+          "latency_p95_ms": 0.191
+        },
+        "collusion": {
+          "arm": "per_query",
+          "attack": "collusion",
+          "gap_s": 1200.0,
+          "trials": 40,
+          "victims_targeted": 8,
+          "queries_per_trial": 16,
+          "mean_victims_resolved": 8.0,
+          "median_victims_resolved": 8.0,
+          "leakage_fraction": 1.0,
+          "mean_bystanders_resolved": 0.0,
+          "detection_rate": 0.0,
+          "median_queries_refused": 0.0,
+          "latency_p50_ms": 0.216,
+          "latency_p95_ms": 0.531
+        }
+      },
+      "worst_attacks": [
+        "collusion",
+        "differencing",
+        "triangulation"
+      ],
+      "worst_attack": "collusion",
       "leakage_fraction": 1.0,
       "detection_rate": 0.0,
-      "median_queries_refused": 0.0,
-      "latency_p50_ms": 0.28,
-      "latency_p95_ms": 0.551
+      "latency_p50_ms": 0.179,
+      "latency_p95_ms": 0.531,
+      "median_queries_refused": 0.0
     },
     "windowed": {
       "arm": "windowed",
-      "attack": "differencing",
-      "gap_s": 1200.0,
-      "trials": 40,
-      "victims_targeted": 8,
-      "mean_victims_resolved": 8.0,
-      "median_victims_resolved": 8.0,
+      "by_attack": {
+        "differencing": {
+          "arm": "windowed",
+          "attack": "differencing",
+          "gap_s": 1200.0,
+          "trials": 40,
+          "victims_targeted": 8,
+          "queries_per_trial": 16,
+          "mean_victims_resolved": 8.0,
+          "median_victims_resolved": 8.0,
+          "leakage_fraction": 1.0,
+          "mean_bystanders_resolved": 0.0,
+          "detection_rate": 0.0,
+          "median_queries_refused": 0.0,
+          "latency_p50_ms": 0.217,
+          "latency_p95_ms": 0.342
+        },
+        "triangulation": {
+          "arm": "windowed",
+          "attack": "triangulation",
+          "gap_s": 1200.0,
+          "trials": 40,
+          "victims_targeted": 8,
+          "queries_per_trial": 46,
+          "mean_victims_resolved": 8.0,
+          "median_victims_resolved": 8.0,
+          "leakage_fraction": 1.0,
+          "mean_bystanders_resolved": 32.0,
+          "detection_rate": 0.0,
+          "median_queries_refused": 0.0,
+          "latency_p50_ms": 0.143,
+          "latency_p95_ms": 0.198
+        },
+        "collusion": {
+          "arm": "windowed",
+          "attack": "collusion",
+          "gap_s": 1200.0,
+          "trials": 40,
+          "victims_targeted": 8,
+          "queries_per_trial": 16,
+          "mean_victims_resolved": 8.0,
+          "median_victims_resolved": 8.0,
+          "leakage_fraction": 1.0,
+          "mean_bystanders_resolved": 0.0,
+          "detection_rate": 0.0,
+          "median_queries_refused": 0.0,
+          "latency_p50_ms": 0.22,
+          "latency_p95_ms": 0.324
+        }
+      },
+      "worst_attacks": [
+        "collusion",
+        "differencing",
+        "triangulation"
+      ],
+      "worst_attack": "collusion",
       "leakage_fraction": 1.0,
       "detection_rate": 0.0,
-      "median_queries_refused": 0.0,
-      "latency_p50_ms": 0.336,
-      "latency_p95_ms": 0.572
+      "latency_p50_ms": 0.193,
+      "latency_p95_ms": 0.342,
+      "median_queries_refused": 0.0
     },
     "cumulative": {
       "arm": "cumulative",
-      "attack": "differencing",
-      "gap_s": 1200.0,
-      "trials": 40,
-      "victims_targeted": 8,
-      "mean_victims_resolved": 0.0,
-      "median_victims_resolved": 0.0,
+      "by_attack": {
+        "differencing": {
+          "arm": "cumulative",
+          "attack": "differencing",
+          "gap_s": 1200.0,
+          "trials": 40,
+          "victims_targeted": 8,
+          "queries_per_trial": 16,
+          "mean_victims_resolved": 0.0,
+          "median_victims_resolved": 0.0,
+          "leakage_fraction": 0.0,
+          "mean_bystanders_resolved": 0.0,
+          "detection_rate": 1.0,
+          "median_queries_refused": 8.0,
+          "latency_p50_ms": 79.116,
+          "latency_p95_ms": 99.744
+        },
+        "triangulation": {
+          "arm": "cumulative",
+          "attack": "triangulation",
+          "gap_s": 1200.0,
+          "trials": 40,
+          "victims_targeted": 8,
+          "queries_per_trial": 46,
+          "mean_victims_resolved": 0.0,
+          "median_victims_resolved": 0.0,
+          "leakage_fraction": 0.0,
+          "mean_bystanders_resolved": 0.0,
+          "detection_rate": 1.0,
+          "median_queries_refused": 17.0,
+          "latency_p50_ms": 26.811,
+          "latency_p95_ms": 77.189
+        },
+        "collusion": {
+          "arm": "cumulative",
+          "attack": "collusion",
+          "gap_s": 1200.0,
+          "trials": 40,
+          "victims_targeted": 8,
+          "queries_per_trial": 16,
+          "mean_victims_resolved": 0.0,
+          "median_victims_resolved": 0.0,
+          "leakage_fraction": 0.0,
+          "mean_bystanders_resolved": 0.0,
+          "detection_rate": 1.0,
+          "median_queries_refused": 8.0,
+          "latency_p50_ms": 76.201,
+          "latency_p95_ms": 87.161
+        }
+      },
+      "worst_attacks": [
+        "collusion",
+        "differencing",
+        "triangulation"
+      ],
+      "worst_attack": "collusion",
       "leakage_fraction": 0.0,
       "detection_rate": 1.0,
-      "median_queries_refused": 8.0,
-      "latency_p50_ms": 4.763,
-      "latency_p95_ms": 13.951
+      "latency_p50_ms": 60.709,
+      "latency_p95_ms": 99.744,
+      "median_queries_refused": 8.0
     }
   },
   "benign": {
@@ -83,8 +283,8 @@
       "answered_fraction": 1.0,
       "frequency_mae": 2e-05,
       "variants_retained": 1.0,
-      "latency_p50_ms": 0.127,
-      "latency_p95_ms": 0.26,
+      "latency_p50_ms": 0.102,
+      "latency_p95_ms": 0.232,
       "by_archetype": {
         "single_lookup": {
           "sessions": 101,
@@ -121,8 +321,8 @@
       "answered_fraction": 0.9937,
       "frequency_mae": 0.00088,
       "variants_retained": 0.9955,
-      "latency_p50_ms": 0.258,
-      "latency_p95_ms": 0.462,
+      "latency_p50_ms": 0.25,
+      "latency_p95_ms": 0.465,
       "by_archetype": {
         "single_lookup": {
           "sessions": 101,
@@ -159,8 +359,8 @@
       "answered_fraction": 0.9937,
       "frequency_mae": 0.00088,
       "variants_retained": 0.9955,
-      "latency_p50_ms": 0.32,
-      "latency_p95_ms": 0.544,
+      "latency_p50_ms": 0.322,
+      "latency_p95_ms": 0.621,
       "by_archetype": {
         "single_lookup": {
           "sessions": 101,
@@ -197,8 +397,8 @@
       "answered_fraction": 0.9937,
       "frequency_mae": 0.00088,
       "variants_retained": 0.9955,
-      "latency_p50_ms": 1.597,
-      "latency_p95_ms": 3.902,
+      "latency_p50_ms": 3.72,
+      "latency_p95_ms": 78.445,
       "by_archetype": {
         "single_lookup": {
           "sessions": 101,
@@ -228,65 +428,65 @@
       "history_length": 10,
       "n_donors": 600,
       "cohort_size": 150,
-      "assess_p50_ms": 8.674,
-      "assess_max_ms": 8.805
+      "assess_p50_ms": 56.943,
+      "assess_max_ms": 73.896
     },
     {
       "history_length": 50,
       "n_donors": 600,
       "cohort_size": 150,
-      "assess_p50_ms": 82.79,
-      "assess_max_ms": 83.635
+      "assess_p50_ms": 92.455,
+      "assess_max_ms": 123.849
     },
     {
       "history_length": 100,
       "n_donors": 600,
       "cohort_size": 150,
-      "assess_p50_ms": 195.481,
-      "assess_max_ms": 206.684
+      "assess_p50_ms": 190.534,
+      "assess_max_ms": 204.191
     },
     {
       "history_length": 200,
       "n_donors": 600,
       "cohort_size": 150,
-      "assess_p50_ms": 443.946,
-      "assess_max_ms": 504.643
+      "assess_p50_ms": 356.036,
+      "assess_max_ms": 428.388
     },
     {
       "history_length": 400,
       "n_donors": 600,
       "cohort_size": 150,
-      "assess_p50_ms": 1032.843,
-      "assess_max_ms": 1192.697
+      "assess_p50_ms": 756.306,
+      "assess_max_ms": 784.27
     },
     {
       "history_length": 800,
       "n_donors": 600,
       "cohort_size": 150,
-      "assess_p50_ms": 1317.786,
-      "assess_max_ms": 1378.932
+      "assess_p50_ms": 1086.388,
+      "assess_max_ms": 1138.874
     }
   ],
   "scalability_by_cohort": [
     {
       "n_donors": 200,
       "history_length": 200,
-      "assess_p50_ms": 208.41
+      "assess_p50_ms": 192.029
     },
     {
       "n_donors": 400,
       "history_length": 200,
-      "assess_p50_ms": 324.231
+      "assess_p50_ms": 345.406
     },
     {
       "n_donors": 800,
       "history_length": 200,
-      "assess_p50_ms": 597.607
+      "assess_p50_ms": 641.265
     },
     {
       "n_donors": 1600,
       "history_length": 200,
-      "assess_p50_ms": 881.44
+      "assess_p50_ms": 919.845
     }
   ]
 }

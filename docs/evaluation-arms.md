@@ -103,7 +103,7 @@ product has regressed. Both are failures of the evidence, so both stop the build
 
 ## 6. Limits
 
-- One synthetic cohort, one scripted attack, one assumed model of benign traffic. The
+- One synthetic cohort, scripted attacks, one assumed model of benign traffic. The
   false-positive rates are measured against archetypes written by the same people as the defences,
   not against logs of real researchers.
 - Utility is allele-frequency accuracy and variant retention. A researcher's real notion of utility
@@ -112,5 +112,48 @@ product has regressed. Both are failures of the evidence, so both stop the build
   concurrency. It compares the arms; it does not size a deployment.
 - The arms are nested, so each inherits the previous one's behaviour. This measures what each layer
   adds, not how each would perform deployed alone.
-- A single attack family drives the leakage column. The firewall's 0% there is 0% against
-  differencing at this spacing, not against attacks nobody has written.
+- Three attack families now share the leakage column (see section 7), and the headline is the
+  worst of them. That is broader than the single family this evaluation started with, but it is
+  still three scripted attacks: the firewall's 0% is 0% against differencing, triangulation and
+  collusion at this spacing, not against attacks nobody has written.
+- All three families are reconstruction attacks, measured as "whose genotype is pinned down
+  exactly". Membership inference and ancestry inference are real exposures that this metric cannot
+  see at all — an attacker can learn who was in a cohort while reconstructing nobody. Those are
+  measured in `docs/attack-simulator.md`, not here, because folding an AUC into a column of
+  resolution fractions would make the table easier to read and harder to trust.
+
+## 7. The threat model
+
+The leakage column began as one attack family, which made it a claim about differencing rather
+than a claim about the arms. Three families now run against every arm through one shared gate, so
+any difference between them is a difference in what was asked, never in how the arms were applied.
+
+| family | mechanism | what it tests |
+|---|---|---|
+| `differencing` | cohort `C`, then `C \ {D}`, same variants | the obvious subtraction |
+| `triangulation` | many overlapping cohorts from one pool, no two differing by one person | accumulation itself |
+| `collusion` | each half of a differencing pair asked by a different account | the coalition wiring |
+
+**Triangulation is the one that matters**, and it was missing. A differencing detector — and a
+human reviewer looking for subtraction pairs — scores perfectly against it while the entire pool
+walks out of the door. Its cohorts have a **minimum pairwise difference of eight people and not a
+single pair differing by one**, which `test_triangulation_contains_no_pair_differing_by_one_person`
+measures rather than assumes. Every query is an ordinary aggregate over half a pool. The per-query
+ladder and the behavioural monitor refuse **nothing at all** — not a reduced number, zero — and the
+accumulated constraints still span the pool, so every member is determined exactly.
+
+That includes people the attacker never named. The `bystanders resolved` column exists for this:
+differencing targets one victim at a time and resolves no one else, while triangulation resolves
+roughly four bystanders for every victim it was aiming at. A threat model built on differencing
+alone would have reported the collateral as zero and been wrong about the shape of the risk, not
+merely its size.
+
+**Why the worst family and not the mean.** An arm is only as strong as the family it handles worst.
+Averaging across families would let a defence that fails totally against one hide behind success
+against the other two — which is precisely the error the single-family column was already making in
+the other direction.
+
+Collusion earns its place for a different reason: it is the only family where the firewall's answer
+depends on `coalition_of` being wired up correctly rather than on the row-space mathematics being
+right. It passes, which is worth knowing, because nothing else in this evaluation would have
+noticed if it did not.

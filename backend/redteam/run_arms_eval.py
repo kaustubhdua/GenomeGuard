@@ -32,8 +32,9 @@ from pathlib import Path
 from app.core.dataset import Dataset
 from redteam.arms import (
     ARMS,
+    ATTACKS,
+    attacks_under_arm,
     benign_under_arm,
-    differencing_under_arm,
     scalability,
     scalability_by_cohort,
 )
@@ -47,6 +48,13 @@ ARM_BLURB = {
     "windowed": "+ the sliding-window behavioural monitor.",
     "cumulative": "+ the cumulative disclosure firewall.",
 }
+
+
+def _families(names: list[str]) -> str:
+    """Name every family tied at the worst leakage; say so plainly when they all are."""
+    if len(names) == len(ATTACKS):
+        return "all " + ("three" if len(names) == 3 else str(len(names)))
+    return ", ".join(f"`{n}`" for n in names)
 
 
 def _pct(x):
@@ -77,19 +85,54 @@ def to_markdown(r: dict) -> str:
         "then the same cohort minus that victim. Every query is an ordinary aggregate over ~200 "
         "people. Benign traffic: the archetypes in `redteam/benign_traffic.py`.",
         "",
-        "| arm | leakage | detection | false positives | answered | freq. error | variants kept "
-        "| p50 | p95 |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "| arm | worst-case leakage | worst family | detection | false positives | answered "
+        "| freq. error | variants kept | p50 | p95 |",
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for a in ARMS:
         d = r["attack"][a]
         b = r["benign"][a]
         out.append(
-            f"| `{a}` | {_pct(d['leakage_fraction'])} | {_pct(d['detection_rate'])} "
+            f"| `{a}` | {_pct(d['leakage_fraction'])} | {_families(d['worst_attacks'])} "
+            f"| {_pct(d['detection_rate'])} "
             f"| {_pct(b['session_refusal_rate'])} | {_pct(b['answered_fraction'])} "
             f"| {b['frequency_mae']} | {_pct(b['variants_retained'])} "
             f"| {b['latency_p50_ms']} ms | {b['latency_p95_ms']} ms |")
     out += [
+        "",
+        "### By attack family",
+        "",
+        "One family cannot carry a leakage column. Three run against every arm, each exploiting a "
+        "different mechanism, and the headline above is the WORST of them rather than the mean -- "
+        "an arm is only as strong as the family it handles worst, and averaging would let a total "
+        "failure against one hide behind success against the others.",
+        "",
+        "| arm | family | leakage | detection | bystanders resolved | queries refused |",
+        "|---|---|---|---|---|---|",
+    ]
+    for a in ARMS:
+        for atk in ATTACKS:
+            f = r["attack"][a]["by_attack"][atk]
+            out.append(
+                f"| `{a}` | `{atk}` | {_pct(f['leakage_fraction'])} "
+                f"| {_pct(f['detection_rate'])} | {f['mean_bystanders_resolved']} "
+                f"| {f['median_queries_refused']} of {f['queries_per_trial']} |")
+    out += [
+        "",
+        "- **differencing** asks for a cohort and then the same cohort minus one person. Both "
+        "answers are ordinary aggregates; subtracting them yields the victim exactly.",
+        "- **triangulation** is the one a differencing detector cannot see. Many overlapping "
+        "cohorts are drawn from one pool and NO TWO DIFFER BY ONE PERSON -- the minimum pairwise "
+        "difference is eight people, which a test pins. Every query is an ordinary aggregate over "
+        "half a pool, every pair differs in a dozen people, and the three weaker arms refuse "
+        "nothing whatsoever. Yet the answers accumulate into constraints that span the pool, so "
+        "everyone in it is determined exactly -- including the bystanders the attacker never "
+        "named, which is the column that separates this family from the other two. It is the "
+        "brief's thesis in its purest form: individually permissible queries that are jointly "
+        "catastrophic.",
+        "- **collusion** splits each differencing pair across two accounts, so neither history "
+        "holds a subtractable pair and the pair exists only across them. It is what tells us the "
+        "coalition wiring holds rather than merely existing.",
         "",
         "**leakage** is the share of targeted victims whose genotype the answers actually pin "
         "down, measured from an independent audit ledger of what the attacker was told. "
@@ -190,7 +233,7 @@ def main() -> int:
             "platform": f"{platform.system()} {platform.machine()}",
             "quick": args.quick,
         },
-        "attack": {a: differencing_under_arm(ds, a, gap_s=gap_s, trials=trials) for a in ARMS},
+        "attack": {a: attacks_under_arm(ds, a, gap_s=gap_s, trials=trials) for a in ARMS},
         "benign": {a: benign_under_arm(ds, a, sessions=sessions) for a in ARMS},
         "scalability": scalability(ds, history_lengths=hist),
         # More repeats here than the history sweep needs: at fixed history the cost barely moves
