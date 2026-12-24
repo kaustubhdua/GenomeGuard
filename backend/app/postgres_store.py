@@ -257,6 +257,22 @@ class PostgresStore(Store):
             self.db = _ConnectionCompat(self.connection, self)
             if run_migrations:
                 self._migrate()
+                if (self.migration_connection is not None
+                        and self.migration_connection is not self.connection):
+                    # The separate owner connection MUST be committed here. The role-distinctness
+                    # check above issues a plain `execute` on it, which opens an implicit
+                    # transaction on a non-autocommit connection; every `transaction()` block
+                    # after that is therefore a SAVEPOINT inside it, not a transaction of its own,
+                    # so releasing those savepoints commits nothing. The `finally` below then
+                    # closes the connection, which ROLLS BACK the schema and every migration.
+                    #
+                    # The single-URL path never showed this because the migration connection is
+                    # the runtime connection, which `self.connection.commit()` below commits. So
+                    # the two-principal configuration -- the one production is documented to use
+                    # -- reported a successful migration and left an empty database, while the
+                    # single-URL path the tests use worked. See
+                    # test_two_principal_migration_actually_persists.
+                    self.migration_connection.commit()
             # Close any bootstrap transaction before serving requests. Each runtime
             # operation re-establishes its schema locally for transaction poolers.
             self.connection.commit()

@@ -103,3 +103,35 @@ worst place to find it. `claude/**` is now in that workflow's push branches.
 The second one CI could not have caught at all: its service container is a fresh database every
 run, so a role that leaks between runs is invisible there by construction. Only running the suite
 twice against the same database exposes it, which is what `scripts/pg_test_db.sh` makes easy.
+
+## The two-principal migration bug
+
+Rehearsing the deployment above -- two roles, migrations as owner, application as runtime -- found
+a third and more serious defect, in the product rather than in the evidence.
+
+`PostgresStore(runtime_url, migration_database_url=owner_url, run_migrations=True)` **constructed
+successfully, created no schema, applied no migrations, and raised nothing.** A deployment
+following this page would have run its migration step, been told it succeeded, and had an empty
+database.
+
+The cause is a transaction boundary. The constructor checks that the two URLs authenticate as
+different roles, and does so with a plain `execute` on the owner connection. On a non-autocommit
+psycopg connection that opens an implicit transaction, so every `transaction()` block afterwards --
+the one creating the schema, and each one applying a migration -- is a SAVEPOINT inside it rather
+than a transaction of its own. Releasing a savepoint commits nothing. The constructor's `finally`
+then closes the owner connection, and closing rolls back, discarding the schema and all fourteen
+migrations.
+
+Why it survived: every test constructed `PostgresStore(url)` with a single URL, where the
+migration connection *is* the runtime connection and the constructor's closing
+`self.connection.commit()` commits the schema. The configuration the tests exercised worked; the
+configuration this page documents did not, and nothing compared them. CI ran the suite faithfully
+against a real PostgreSQL and could not have found it either.
+
+The fix commits the owner connection before the `finally` closes it.
+`test_two_principal_migration_actually_persists` now covers the two-principal path and reads the
+result back on a fresh connection, where anything left in an uncommitted transaction is invisible.
+It was confirmed to fail with the fix reverted and pass with it restored.
+
+The blunt lesson: the deployment configuration had never been run, only its components. Tests
+passing against the convenient configuration said nothing about the documented one.

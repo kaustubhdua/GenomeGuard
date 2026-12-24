@@ -972,3 +972,71 @@ def test_postgres_tenant_scoped_researcher_to_steward_workflow(pg_store, monkeyp
 
     pg_store.connection.execute("RESET ROLE")
     pg_store.connection.commit()
+
+
+def test_two_principal_migration_actually_persists():
+    """The production configuration: a separate owner URL for DDL and a runtime URL for queries.
+
+    Every other test here constructs `PostgresStore(url)` with ONE url, where the migration
+    connection and the runtime connection are the same object and the constructor's closing
+    `self.connection.commit()` commits the schema. That hid a bug in the two-principal path for as
+    long as the path has existed: the role-distinctness check issues a plain `execute` on the owner
+    connection, which opens an implicit transaction, so the `transaction()` blocks that follow are
+    savepoints inside it rather than transactions of their own. Releasing them committed nothing,
+    and the constructor's `finally` closed the connection, rolling back the schema and all
+    migrations -- while raising nothing and reporting success.
+
+    A deployment following the documented two-principal setup would therefore have run its
+    migration step, been told it succeeded, and had an empty database. It failed closed afterwards
+    (`PostgreSQL schema is not migrated`), so it broke loudly rather than corrupting anything, but
+    the migration step itself lied.
+
+    The role names are not arbitrary: migration 007 does `ALTER SCHEMA ... OWNER TO
+    genomeguard_owner` and `postgres_store` requires the migration principal to authenticate as
+    that role, so the test borrows the real roles, gives them LOGIN for the duration, and puts
+    their attributes back afterwards.
+    """
+    url = os.environ.get("GG_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("GG_TEST_DATABASE_URL is not configured")
+
+    parsed = psycopg.conninfo.conninfo_to_dict(url)
+    host, port = parsed.get("host", "127.0.0.1"), parsed.get("port", "5432")
+    secret = "gg-two-principal-test"  # throwaway, on a disposable local/CI cluster only
+    database = "gg_two_principal_probe"
+    owner_role, runtime_role = "genomeguard_owner", "genomeguard_runtime"
+
+    def admin(sql: str) -> None:
+        with psycopg.connect(url, autocommit=True) as connection:
+            connection.execute(sql)
+
+    try:
+        for role in (owner_role, runtime_role):
+            admin(f"DO $r$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='{role}') "
+                  f"THEN CREATE ROLE {role} NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE; "
+                  f"END IF; END $r$")
+            admin(f"ALTER ROLE {role} LOGIN PASSWORD '{secret}'")
+        admin(f"DROP DATABASE IF EXISTS {database}")
+        admin(f"CREATE DATABASE {database} OWNER {owner_role}")
+    except psycopg.errors.InsufficientPrivilege:
+        pytest.skip("GG_TEST_DATABASE_URL cannot create roles or databases")
+
+    def dsn(role: str) -> str:
+        return f"postgresql://{role}:{secret}@{host}:{port}/{database}"
+
+    try:
+        store = PostgresStore(dsn(runtime_role), migration_database_url=dsn(owner_role),
+                              run_migrations=True)
+        store.close()
+        # Read it back on a FRESH connection: anything still sitting in an uncommitted
+        # transaction, which is exactly the bug, is invisible from here.
+        with psycopg.connect(dsn(owner_role), autocommit=True) as check:
+            versions = [row[0] for row in check.execute(
+                "SELECT version FROM genomeguard_runtime.schema_migrations ORDER BY version"
+            ).fetchall()]
+        assert versions == _expected_migration_versions()
+    finally:
+        admin(f"DROP DATABASE IF EXISTS {database}")
+        # Leave the shared roles as they were found, so later tests see NOLOGIN roles.
+        for role in (owner_role, runtime_role):
+            admin(f"ALTER ROLE {role} NOLOGIN PASSWORD NULL")
