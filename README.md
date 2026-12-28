@@ -23,6 +23,8 @@ GenomeGuard is a research prototype for governing access to genomic datasets. It
 - **Disclosure-risk assessment:** estimates risks from rare variants, uniqueness, membership signals, and potential exposure of relatives.
 - **Output protection:** applies configured transformations to reduce disclosure risk and records the associated privacy-budget estimate.
 - **Query-abuse monitoring:** detects selected probing and differencing patterns and can flag or freeze demo accounts.
+- **Cumulative disclosure control:** keeps a durable record of what each requester (and its organization, assessed jointly) has actually been answered, and refuses a new request when individually permitted answers would combine to identify someone, naming the earlier approvals responsible. See [cumulative relational disclosure control](docs/cumulative-disclosure.md) and its [comparative evaluation](docs/cumulative-eval.md).
+- **Self-expiring research permissions:** purpose-bound grants that lapse, cap granularity and privacy budget, pin to a dataset and consent-policy version, and can be revoked. A steward approval is itself perishable, so one that is never released lapses instead of waiting indefinitely to be cashed in, and revoking a grant withdraws approvals already granted but not yet released. See [self-expiring research permissions](docs/research-permissions.md).
 - **Human review support:** provides a read-only steward copilot that gathers approved summaries and recommends next steps. It cannot grant access or change a decision.
 - **Auditability:** records decisions and events in a hash-chained audit log with verification tooling.
 - **Interoperability experiments:** includes a Beacon v2-style endpoint and export of synthetic FHIR R4 Consent resources for validation.
@@ -36,6 +38,8 @@ GenomeGuard is a research prototype for governing access to genomic datasets. It
 | Consent and requester identity | Public-release dataset policy mapping in hosted research mode; synthetic personas only in local demo mode | No participant-specific consent records in the public dataset, and no institutional identity provider |
 | Genotype data | Public hosted deployment is configured as a synthetic-only demo; a separate public-cohort research image is defined but is not an accepted institutional service | Public dataset terms are not participant-specific consent or legal authorization |
 | Privacy protections | Risk heuristics, transformations, and a simplified privacy-budget ledger | Not a formally audited differential-privacy implementation |
+| Cumulative disclosure | Durable per-principal knowledge state over answered releases, assessed jointly across an organization, with derived explanations | Models an attacker solving the released linear system exactly; no external linkage data is modelled, and the fidelity term is a documented heuristic, not an epsilon |
+| Research permissions | Purpose-bound grants with a mandatory expiry, scope and budget ceilings, version pinning, revocation that propagates to approvals awaiting release, and insert-only terms | An authorization record, not evidence of ethics approval or consent; expiry is wall-clock and cannot detect that a grant's justification lapsed early; revocation cannot recall what was already released |
 | Cryptography | Encryption helpers and an educational Paillier aggregation path | Not independently audited and not a production cryptographic service |
 | Federated analysis | Demonstration workflow | Not a hardened multi-organization deployment |
 | Interoperability | Core Beacon-style response checks and synthetic FHIR R4 validation | Not full Beacon conformance or proof of legally valid consent |
@@ -77,7 +81,25 @@ The default seed is for local demonstration only. Keep synthetic data enabled an
 
 ## Development checks
 
-Run the main checks from the repository root:
+One command runs the whole gate -- lint, the full test suite, every evaluation, and both
+end-to-end demonstrations -- and prints a single verdict:
+
+```bash
+make verify
+```
+
+It is deliberately loud about what it did **not** check. Three parts of the suite depend on
+optional prerequisites and skip silently without them, so `make verify` names each one up front
+and repeats anything skipped under a "Not verified" heading before the final result. A green run
+over skipped coverage is the failure mode it exists to prevent: in this repository, silently
+skipped tests have already hidden real bugs. Use `make verify ARGS=--quick` for lint and tests
+only.
+
+`make lint` covers both Python (ruff, over `backend` and `scripts`) and shell (shellcheck, over
+`scripts/*.sh`). Install shellcheck with `apt-get install -y shellcheck`; without it the target
+says plainly that the shell scripts were not checked rather than passing quietly.
+
+The individual targets remain available:
 
 ```bash
 make test
@@ -85,6 +107,37 @@ make lint
 make eval-smoke
 make demo
 ```
+
+`make test` runs against SQLite. The tests for the **production** persistence layer -- PostgreSQL
+schema migrations, append-only audit storage, and tenant row-level security -- skip unless
+`GG_TEST_DATABASE_URL` points at a real PostgreSQL. For a disposable local cluster:
+
+```bash
+eval "$(scripts/pg_test_db.sh)"
+make test-postgres
+```
+
+Unlike `make test`, that target **fails** rather than skipping when no database is configured,
+which is deliberate: these tests covered the production backend and skipped so quietly that two of
+them went stale for several commits without anything going red.
+
+The browser checks (`make ui-smoke`) drive a real Chromium through Playwright, which is the
+`browser` extra:
+
+```bash
+pip install -e ".[browser]"
+playwright install chromium
+```
+
+On a machine or CI image that already ships a Chromium, point `CHROMIUM_PATH` at it instead of
+downloading another:
+
+```bash
+CHROMIUM_PATH=/path/to/chromium make ui-smoke
+```
+
+That dependency was previously declared in no manifest, so these checks aborted on an unhelpful
+`ModuleNotFoundError` in any fresh checkout; they now report what to install and exit 2.
 
 The CI workflows also exercise API behavior, evaluation scenarios, browser routes, responsive layouts, accessibility checks, and selected interoperability/security validations. Results belong to the exact commit and workflow that produced them; a passing CI run does not establish that a hosted deployment is working.
 
@@ -102,6 +155,13 @@ For the curated public-source discovery index and its release-specific reuse-rev
 
 The service applies a deterministic request pipeline: request validation, policy checks, risk assessment, output transformation, anomaly monitoring, decision handling, and audit recording. Advisory agents receive sanitized summaries rather than raw genotypes and do not have authority to approve, deny, freeze, or release data.
 
+- [Cumulative relational disclosure control](docs/cumulative-disclosure.md)
+- [Self-expiring research permissions](docs/research-permissions.md)
+- [Synthetic genetic twin](docs/synthetic-twin.md) — a stand-in for the record-level access the system never grants, with its utility cost and residual risk measured (`make eval-twin`)
+- [Attack simulator](docs/attack-simulator.md) — what a requester could work out from what has already been answered: identity, relationships, carrier status, cohort membership and attributes nobody asked for
+- [Relationship uncertainty](docs/relationship-uncertainty.md) — why a family privacy bound belongs on the tail of realised DNA sharing rather than on the pedigree average, and why parent/child is the one exact case
+- [Access-control strategies compared](docs/evaluation-arms.md) — role-based access control, per-query checks, the window monitor and the cumulative firewall on one workload, measured for leakage, false positives, utility, latency and scalability (`make eval-arms`)
+- [Three-minute demo script](docs/demo-script.md), including the two-institution relational walkthrough (`make demo-relational`)
 - [Research discovery and literature-search boundaries](docs/research-discovery.md)
 - [Open Targets gene–disease evidence integration](docs/open-targets-integration.md)
 - [Architecture](docs/architecture.md)

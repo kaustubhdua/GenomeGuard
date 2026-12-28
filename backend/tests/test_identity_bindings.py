@@ -53,6 +53,11 @@ def test_api_accepts_only_bound_oidc_subject_and_tenant(monkeypatch):
     from app.service import bootstrap
 
     settings = Settings(
+        # In memory, like every other test's client. Without this the test bootstraps against the
+        # default ./genomeguard.sqlite3 -- a real working database -- and seeds a reviewer into
+        # it, so the second run onwards fails on the UNIQUE constraint over api_key_hash. The
+        # failure looked like a product bug and was not one.
+        db_path=":memory:",
         oidc_issuer="https://id.example.edu",
         oidc_audience="genomeguard-api",
         oidc_jwks_url="https://id.example.edu/.well-known/jwks.json",
@@ -68,7 +73,7 @@ def test_api_accepts_only_bound_oidc_subject_and_tenant(monkeypatch):
             "https://id.example.edu", token, "org-a", {},
         ),
     )
-    svc = bootstrap()
+    svc = bootstrap(settings)
     requester = svc.store.requester_by_key(hash_key(DEMO_REQUESTERS[0][4]))
     svc.store.add_identity_binding(
         requester["id"], "https://id.example.edu", "researcher-sub", "org-a",

@@ -1,7 +1,7 @@
 PY ?= .venv/bin/python
 PIP ?= .venv/bin/pip
 
-.PHONY: setup seed run test eval eval-smoke demo lint fetch-real real-trios eval-real fetch-duo federated bench ui-smoke non-demo-ui-smoke live-ui-smoke deploy-smoke
+.PHONY: setup seed run verify test test-postgres pg-test-db eval eval-smoke eval-cumulative eval-cumulative-smoke eval-twin eval-twin-smoke eval-arms eval-arms-smoke demo lint fetch-real real-trios eval-real fetch-duo federated bench ui-smoke non-demo-ui-smoke live-ui-smoke deploy-smoke demo-relational
 
 setup:
 	python3 -m venv .venv
@@ -14,17 +14,64 @@ seed:
 run:
 	$(PY) -m uvicorn app.main:app --app-dir backend --reload --port 8000
 
+verify:
+	@PY=$(PY) scripts/verify.sh $(ARGS)
+
 test:
 	$(PY) -m pytest -q
 
+# The PRODUCTION persistence layer. These tests skip silently without a real PostgreSQL, which is
+# how two of them went stale unnoticed, so this target fails loudly instead of skipping.
+test-postgres:
+	@test -n "$$GG_TEST_DATABASE_URL" || { \
+		echo "GG_TEST_DATABASE_URL is not set. Get a disposable local cluster with:"; \
+		echo '  eval "$$(scripts/pg_test_db.sh)"'; exit 1; }
+	$(PY) -m pytest backend/tests/test_postgres_integration.py \
+		backend/tests/test_postgres_store.py \
+		backend/tests/test_postgres_backup_restore_script.py -q
+
+# Print the export line for a disposable local cluster: eval "$(make -s pg-test-db)"
+pg-test-db:
+	@./scripts/pg_test_db.sh
+
 lint:
-	.venv/bin/ruff check backend
+	.venv/bin/ruff check backend scripts
+	@if command -v shellcheck >/dev/null 2>&1; then \
+		shellcheck scripts/*.sh; \
+	else \
+		echo "note: shellcheck is not installed, so scripts/*.sh were NOT checked"; \
+		echo "      install it with: apt-get install -y shellcheck"; \
+	fi
 
 eval:
 	PYTHONPATH=backend $(PY) -m redteam.run_eval
 
 eval-smoke:
 	PYTHONPATH=backend $(PY) -m redteam.run_eval --quick
+
+# Compares no monitoring / sliding window / cumulative disclosure firewall on the same
+# attackers and benign traffic. Regenerates docs/cumulative-eval.{json,md}.
+eval-cumulative:
+	PYTHONPATH=backend $(PY) -m redteam.run_cumulative_eval
+
+eval-cumulative-smoke:
+	PYTHONPATH=backend $(PY) -m redteam.run_cumulative_eval --quick
+
+# What a synthetic genetic twin costs and what it still leaks. Exits non-zero if the risk metrics
+# stop catching a generator rigged to copy whole real people.
+eval-twin:
+	PYTHONPATH=backend $(PY) -m redteam.run_twin_eval
+
+eval-twin-smoke:
+	PYTHONPATH=backend $(PY) -m redteam.run_twin_eval --quick
+
+# Phase 4: role-based access control, per-query checks, the window monitor and the cumulative
+# firewall on one workload. Exits non-zero if RBAC stops leaking or the firewall starts.
+eval-arms:
+	PYTHONPATH=backend $(PY) -m redteam.run_arms_eval
+
+eval-arms-smoke:
+	PYTHONPATH=backend $(PY) -m redteam.run_arms_eval --quick
 
 # End-to-end sample workflow. Starts a throwaway server on a fresh database and checks each step.
 demo:
@@ -33,6 +80,13 @@ demo:
 		$(PY) -m uvicorn app.main:app --port 8765 > /tmp/gg-demo.log 2>&1 & echo $$! > /tmp/gg-demo.pid
 	sleep 8
 	GG_ADMIN_API_KEY=demo-admin-key $(PY) scripts/demo.py --base http://127.0.0.1:8765; code=$$?; kill `cat /tmp/gg-demo.pid`; exit $$code
+
+demo-relational:
+	rm -f /tmp/gg-relational.sqlite3
+	GG_DB_PATH=/tmp/gg-relational.sqlite3 GG_ADMIN_API_KEY=demo-admin-key PYTHONPATH=backend \
+		$(PY) -m uvicorn app.main:app --port 8766 > /tmp/gg-relational.log 2>&1 & echo $$! > /tmp/gg-relational.pid
+	sleep 8
+	GG_ADMIN_API_KEY=demo-admin-key $(PY) scripts/demo_relational.py --base http://127.0.0.1:8766; code=$$?; kill `cat /tmp/gg-relational.pid`; exit $$code
 
 # --- real open data (run on YOUR machine; needs internet). See backend/app/data/real.py ---
 fetch-real:

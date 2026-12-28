@@ -1,0 +1,273 @@
+{
+  "meta": {
+    "generated_at": "2026-12-23T17:41:22+00:00",
+    "seed": 1337,
+    "membership_trials": 25,
+    "trade_off_donors": 600,
+    "trade_off_variants": 600,
+    "python": "3.13.18",
+    "quick": false
+  },
+  "trade_off": [
+    {
+      "label": "marginal eps=1.0",
+      "mode": "marginal",
+      "epsilon": 1.0,
+      "block_size": null,
+      "n_training": 450,
+      "n_variants": 600,
+      "allele_frequency_corr": 0.011,
+      "ld_retained": 0.0049,
+      "task_utility_retained": 0.0,
+      "exact_copies": 0,
+      "distance_ratio": 1.0096,
+      "memorisation": "none",
+      "membership_auc": 0.5154,
+      "membership_auc_ci95": 0.0234
+    },
+    {
+      "label": "marginal eps=10.0",
+      "mode": "marginal",
+      "epsilon": 10.0,
+      "block_size": null,
+      "n_training": 450,
+      "n_variants": 600,
+      "allele_frequency_corr": 0.1348,
+      "ld_retained": 0.0381,
+      "task_utility_retained": 0.0,
+      "exact_copies": 0,
+      "distance_ratio": 1.0151,
+      "memorisation": "none",
+      "membership_auc": 0.5293,
+      "membership_auc_ci95": 0.0242
+    },
+    {
+      "label": "marginal eps=100.0",
+      "mode": "marginal",
+      "epsilon": 100.0,
+      "block_size": null,
+      "n_training": 450,
+      "n_variants": 600,
+      "allele_frequency_corr": 0.8286,
+      "ld_retained": 0.0,
+      "task_utility_retained": 0.4683,
+      "exact_copies": 0,
+      "distance_ratio": 0.995,
+      "memorisation": "none",
+      "membership_auc": 0.6581,
+      "membership_auc_ci95": 0.0236
+    },
+    {
+      "label": "marginal eps=1000.0",
+      "mode": "marginal",
+      "epsilon": 1000.0,
+      "block_size": null,
+      "n_training": 450,
+      "n_variants": 600,
+      "allele_frequency_corr": 0.9957,
+      "ld_retained": 0.0269,
+      "task_utility_retained": 0.9683,
+      "exact_copies": 0,
+      "distance_ratio": 0.9855,
+      "memorisation": "none",
+      "membership_auc": 0.823,
+      "membership_auc_ci95": 0.0155
+    },
+    {
+      "label": "marginal eps=10000.0",
+      "mode": "marginal",
+      "epsilon": 10000.0,
+      "block_size": null,
+      "n_training": 450,
+      "n_variants": 600,
+      "allele_frequency_corr": 0.9979,
+      "ld_retained": 0.1302,
+      "task_utility_retained": 0.993,
+      "exact_copies": 0,
+      "distance_ratio": 0.9975,
+      "memorisation": "none",
+      "membership_auc": 0.8449,
+      "membership_auc_ci95": 0.0127
+    },
+    {
+      "label": "marginal eps=none",
+      "mode": "marginal",
+      "epsilon": null,
+      "block_size": null,
+      "n_training": 450,
+      "n_variants": 600,
+      "allele_frequency_corr": 0.9979,
+      "ld_retained": 0.1811,
+      "task_utility_retained": 0.9965,
+      "exact_copies": 0,
+      "distance_ratio": 0.9975,
+      "memorisation": "none",
+      "membership_auc": 0.8497,
+      "membership_auc_ci95": 0.0115
+    },
+    {
+      "label": "blocks size=6 (0.01x variants)",
+      "mode": "blocks",
+      "epsilon": null,
+      "block_size": 6,
+      "n_training": 450,
+      "n_variants": 600,
+      "allele_frequency_corr": 0.9977,
+      "ld_retained": 0.3037,
+      "task_utility_retained": 1.0,
+      "exact_copies": 0,
+      "distance_ratio": 0.9962,
+      "memorisation": "none",
+      "membership_auc": 0.8381,
+      "membership_auc_ci95": 0.0164
+    },
+    {
+      "label": "blocks size=30 (0.05x variants)",
+      "mode": "blocks",
+      "epsilon": null,
+      "block_size": 30,
+      "n_training": 450,
+      "n_variants": 600,
+      "allele_frequency_corr": 0.9979,
+      "ld_retained": 0.2264,
+      "task_utility_retained": 0.9965,
+      "exact_copies": 0,
+      "distance_ratio": 0.9848,
+      "memorisation": "none",
+      "membership_auc": 0.8261,
+      "membership_auc_ci95": 0.0127
+    },
+    {
+      "label": "blocks size=150 (0.25x variants)",
+      "mode": "blocks",
+      "epsilon": null,
+      "block_size": 150,
+      "n_training": 450,
+      "n_variants": 600,
+      "allele_frequency_corr": 0.9981,
+      "ld_retained": 0.4046,
+      "task_utility_retained": 0.9965,
+      "exact_copies": 0,
+      "distance_ratio": 0.8899,
+      "memorisation": "strong",
+      "membership_auc": 0.8465,
+      "membership_auc_ci95": 0.0173
+    },
+    {
+      "label": "blocks size=300 (0.5x variants)",
+      "mode": "blocks",
+      "epsilon": null,
+      "block_size": 300,
+      "n_training": 450,
+      "n_variants": 600,
+      "allele_frequency_corr": 0.998,
+      "ld_retained": 0.3447,
+      "task_utility_retained": 0.9965,
+      "exact_copies": 3,
+      "distance_ratio": 0.6872,
+      "memorisation": "copied",
+      "membership_auc": 0.8486,
+      "membership_auc_ci95": 0.013
+    },
+    {
+      "label": "blocks size=600 (1x variants)",
+      "mode": "blocks",
+      "epsilon": null,
+      "block_size": 600,
+      "n_training": 450,
+      "n_variants": 600,
+      "allele_frequency_corr": 0.9983,
+      "ld_retained": 1.3605,
+      "task_utility_retained": 0.993,
+      "exact_copies": 450,
+      "distance_ratio": 0.8974,
+      "memorisation": "copied",
+      "membership_auc": 0.8501,
+      "membership_auc_ci95": 0.0154
+    }
+  ],
+  "scaling": {
+    "by_donors": [
+      {
+        "n_donors": 150,
+        "n_variants": 200,
+        "variants_per_donor": 1.3333,
+        "membership_auc": 0.8941,
+        "task_utility_retained": 0.9839
+      },
+      {
+        "n_donors": 300,
+        "n_variants": 200,
+        "variants_per_donor": 0.6667,
+        "membership_auc": 0.8064,
+        "task_utility_retained": 0.9664
+      },
+      {
+        "n_donors": 600,
+        "n_variants": 200,
+        "variants_per_donor": 0.3333,
+        "membership_auc": 0.6886,
+        "task_utility_retained": 0.9962
+      },
+      {
+        "n_donors": 1200,
+        "n_variants": 200,
+        "variants_per_donor": 0.1667,
+        "membership_auc": 0.6865,
+        "task_utility_retained": 0.9784
+      },
+      {
+        "n_donors": 2400,
+        "n_variants": 200,
+        "variants_per_donor": 0.0833,
+        "membership_auc": 0.6025,
+        "task_utility_retained": 0.9834
+      }
+    ],
+    "by_variants": [
+      {
+        "n_donors": 600,
+        "n_variants": 50,
+        "variants_per_donor": 0.0833,
+        "membership_auc": 0.6399,
+        "task_utility_retained": 0.9527
+      },
+      {
+        "n_donors": 600,
+        "n_variants": 100,
+        "variants_per_donor": 0.1667,
+        "membership_auc": 0.6897,
+        "task_utility_retained": 0.9256
+      },
+      {
+        "n_donors": 600,
+        "n_variants": 200,
+        "variants_per_donor": 0.3333,
+        "membership_auc": 0.6886,
+        "task_utility_retained": 0.9962
+      },
+      {
+        "n_donors": 600,
+        "n_variants": 400,
+        "variants_per_donor": 0.6667,
+        "membership_auc": 0.7705,
+        "task_utility_retained": 0.9962
+      },
+      {
+        "n_donors": 600,
+        "n_variants": 800,
+        "variants_per_donor": 1.3333,
+        "membership_auc": 0.8735,
+        "task_utility_retained": 1.0
+      }
+    ]
+  },
+  "control": {
+    "exact_copies": 450,
+    "exact_copy_rate": 1.0,
+    "distance_ratio": 0.8974,
+    "memorisation": "copied",
+    "caught": true,
+    "limits_warn": true
+  }
+}

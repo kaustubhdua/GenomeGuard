@@ -31,6 +31,7 @@ from starlette.staticfiles import StaticFiles
 from app.config import get_settings, validate_settings
 from app.core.audit_chain import jsonable
 from app.data.vcf_qc import MAX_UPLOAD_BYTES, validate_vcf
+from app.demo_scenario import run_relational_scenario
 from app.service import DEMO_REQUESTERS, GenomeGuardService, ServiceError, bootstrap
 from app.store import CatalogueUnavailableError
 
@@ -619,6 +620,19 @@ def create_app(svc: GenomeGuardService | None = None) -> Starlette:
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @route("GET", "/demo/relational-scenario", "Scripted two-institution cumulative-disclosure "
+           "walkthrough on an isolated synthetic cohort (?refresh=true to rerun)", "admin")
+    async def relational_scenario(request):
+        # Steward-gated even though the cohort is synthetic and isolated: the payload names which
+        # participant is resolved and which relatives are exposed, and that is steward-level
+        # detail everywhere else in the product. The demo guide hands over the steward key.
+        admin(request)
+        if not synthetic_demo_enabled():
+            raise ServiceError(404, "not_found",
+                               "the scripted scenario requires an explicitly synthetic cohort")
+        refresh = request.query_params.get("refresh", "false").lower() == "true"
+        return _j(run_relational_scenario(refresh))
+
     @route("GET", "/demo/requesters", "Synthetic demo personas (no credentials)", "public")
     async def demo_requesters(request):
         if not synthetic_demo_enabled():
@@ -1027,6 +1041,72 @@ def create_app(svc: GenomeGuardService | None = None) -> Starlette:
                 raise ServiceError(404, "not_found", "no such request")
             return S().exposure(rid)
         return _j(admin_call(request.state.admin_principal, exposure))
+
+    # ---- synthetic genetic twin ------------------------------------------------------------
+    @route("POST", "/twin", "Build a synthetic stand-in cohort and measure its utility and "
+           "residual risk", "admin")
+    async def synthetic_twin(request):
+        # Steward-only. A twin is record-shaped data derived from real participants, and the
+        # report names how closely it tracks them, so it is not a requester-facing route.
+        admin(request)
+        return _j(admin_call(request.state.admin_principal, S().synthetic_twin,
+                             await _body(request)))
+
+    @route("POST", "/requesters/{id:int}/simulate-exposure", "Simulate what a requester could "
+           "already work out, across five exposure classes", "admin")
+    async def simulate_exposure(request):
+        # Steward-only, and not merely by convention: the report names which participants are
+        # exposed and which earlier queries did it. Returning that to a requester would hand back
+        # the identification under discussion, and would expose a coalition partner's activity.
+        admin(request)
+        rid = int(request.path_params["id"])
+        body = await _body(request)
+        return _j(admin_call(request.state.admin_principal,
+                             lambda: S().simulate_exposure(rid, body)))
+
+    # ---- self-expiring research permissions -----------------------------------------------
+    # Issuing and revoking are steward actions: a requester must never be able to mint, extend
+    # or renew its own grant, so these are admin-only and carry no requester-facing variant.
+    @route("GET", "/permissions", "Research permissions and their remaining life "
+           "(?requester_id= to filter)", "admin")
+    async def list_permissions(request):
+        admin(request)
+        raw = request.query_params.get("requester_id")
+        rid = int(raw) if raw and raw.isdigit() else None
+        return _j({"permissions": admin_call(
+            request.state.admin_principal, S().permissions, rid)})
+
+    @route("POST", "/permissions", "Issue a purpose-bound research permission that expires",
+           "admin")
+    async def issue_permission(request):
+        admin(request)
+        b = await _body(request)
+        try:
+            rid = int(b["requester_id"])
+            ttl = float(b["ttl_seconds"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ServiceError(422, "invalid_permission",
+                               "requester_id and ttl_seconds are required") from exc
+        purposes = b.get("purposes")
+        if not isinstance(purposes, list) or not purposes:
+            raise ServiceError(422, "invalid_permission",
+                               "purposes must be a non-empty JSON list")
+        scope = {k: b[k] for k in (
+            "diseases", "max_data_level", "cohort_ids", "populations", "max_epsilon",
+            "not_before", "organization_id", "note", "pin_versions") if k in b}
+        who = str(b.get("issued_by", "steward"))[:32]
+        return _j(admin_call(request.state.admin_principal, S().issue_permission,
+                             rid, who, ttl, purposes, **scope), 201)
+
+    @route("POST", "/permissions/{permission_id:str}/revoke",
+           "Revoke a research permission and withdraw approvals awaiting release", "admin")
+    async def revoke_permission(request):
+        admin(request)
+        b = await _body(request)
+        who = str(b.get("revoked_by", "steward"))[:32]
+        reason = str(b.get("reason", ""))[:200]
+        return _j(admin_call(request.state.admin_principal, S().revoke_permission,
+                             request.path_params["permission_id"], who, reason))
 
     @route("GET", "/consent/summary", "How many donors would be eligible (counts only)",
            "requester")

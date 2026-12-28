@@ -22,7 +22,7 @@ export async function render([id]) {
   if (!g.families.length) ledger.append(row("Families", "", h("p", { class: "empty" }, "This request included no carriers of very rare variants, so no relatives are exposed.")));
   else ledger.append(row("Families", "Dark = carrier in the request. Magenta = relative who would be exposed. Hollow = relative also in the request.",
     h("div", { class: "split" }, g.families.map(familyGraph))));
-  ledger.append(row("How to read it", "", h("p", { style: "margin:0" }, g.note + " Percentages are expected averages of shared DNA from the family tree. Real sharing varies, especially for distant cousins.")));
+  ledger.append(row("How to read it", "", h("p", { style: "margin:0" }, g.note + " Two different figures: the summary above gives the average share of DNA for each degree of relationship, while a node or line gives how much that pair might actually share \u2014 the 95th percentile, because real sharing varies around the average and a privacy bound belongs on the tail rather than the middle. The gap between the two is widest for distant cousins, whose realised sharing is the least predictable.")));
   root.append(ledger);
   return root;
 }
@@ -39,13 +39,13 @@ function familyGraph(f) {
   for (const e of f.edges) {
     const key = [e.from, e.to].sort().join("|"); if (seen.has(key)) continue; seen.add(key);
     const a = pos[e.from], b = pos[e.to]; if (!a || !b) continue;
-    root.append(svg("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: "var(--ink-2)", "stroke-width": Math.max(1, e.shared * 6), opacity: 0.6 }, svg("title", {}, `${e.relation}, expected sharing ${(e.shared * 100).toFixed(1)}%`)));
+    root.append(svg("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: "var(--ink-2)", "stroke-width": Math.max(1, e.shared * 6), opacity: 0.6 }, svg("title", {}, `${e.relation}, up to ${(e.shared * 100).toFixed(1)}% shared`)));
   }
   for (const nd of f.nodes) {
     const [x, y] = pos[nd.id];
     const cls = nd.kind === "carrier" ? "node-carrier" : "node-relative " + (nd.exposed ? "exposed" : "safe");
     const g = svg("g", { class: cls }, svg("circle", { cx: x, cy: y, r: nd.kind === "carrier" ? 15 : 17, "stroke-width": 2 }),
-      svg("title", {}, nd.kind === "carrier" ? "Carrier in this request" : `${nd.relation || "relative"}, ${(nd.shared * 100).toFixed(1)}% expected sharing${nd.exposed ? ", not in the request" : ", also in the request"}`));
+      svg("title", {}, nd.kind === "carrier" ? "Carrier in this request" : `${nd.relation || "relative"}, up to ${(nd.shared * 100).toFixed(1)}% shared${nd.exposed ? ", not in the request" : ", also in the request"}`));
     if (nd.kind !== "carrier") g.append(svg("text", { x, y: y < cy ? y - 24 : y + 32, "text-anchor": "middle" }, nd.relation || "relative"));
     root.append(g);
   }

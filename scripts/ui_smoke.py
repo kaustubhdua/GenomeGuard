@@ -25,12 +25,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+from _browser import launch_chromium, require_playwright
 
 PAGES = ["#/overview", "#/requests", "#/request/1", "#/family/1", "#/anomalies", "#/audit",
          "#/datasets", "#/chromosomes", "#/variants", "#/sources", "#/research", "#/dataset-qc",
-         "#/donor", "#/redteam", "#/federated"]
-STEWARD_ONLY_PAGES = {"#/family/1", "#/anomalies", "#/audit", "#/dataset-qc"}
+         "#/donor", "#/redteam", "#/federated", "#/scenario", "#/twin", "#/simulator"]
+STEWARD_ONLY_PAGES = {"#/family/1", "#/anomalies", "#/audit", "#/dataset-qc", "#/scenario", "#/twin", "#/simulator"}
 PUBLIC_PAGES = [route for route in PAGES if route not in STEWARD_ONLY_PAGES]
 
 QC_VCF_HEADER = """##fileformat=VCFv4.2
@@ -207,11 +207,10 @@ def main() -> None:
     ap.add_argument("--base", default="http://127.0.0.1:8000")
     base = ap.parse_args().base.rstrip("/")
     launch = {"args": ["--no-sandbox"]}
-    if os.environ.get("CHROMIUM_PATH"):
-        launch["executable_path"] = os.environ["CHROMIUM_PATH"]
 
+    sync_playwright = require_playwright()
     with sync_playwright() as p:
-        browser = p.chromium.launch(**launch)
+        browser = launch_chromium(p, **launch)
         screenshot_dir = os.environ.get("UI_SCREENSHOT_DIR")
         if screenshot_dir:
             Path(screenshot_dir).mkdir(parents=True, exist_ok=True)

@@ -24,8 +24,9 @@ import hashlib
 import hmac
 import json
 import re
+import secrets
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
 from functools import wraps
@@ -41,7 +42,21 @@ from app.core.anomaly import AnomalyConfig, AnomalyMonitor, QueryEvent
 from app.core.audit_chain import AuditChain, jsonable
 from app.core.consent import DUO_REFERENCE, RESEARCH_PURPOSES, ConsentRequest, eligible_cohort
 from app.core.dataset import Dataset
+from app.core.disclosure import (
+    DisclosureConfig,
+    DisclosureLedger,
+    Measurement,
+    coalition_of,
+    measurement_from_release,
+)
+from app.core.kinship import sharing_band
 from app.core.params import DATA_LEVELS, DEFAULT, Params
+from app.core.permission import (
+    PermissionDecision,
+    ResearchPermission,
+    authorize,
+    new_permission,
+)
 from app.core.transform import TransformPlan, materialize, run_ladder
 from app.store import AuditStore, Store, now_iso
 
@@ -113,22 +128,301 @@ class GenomeGuardService:
                  llm: LLM | None = None, llm_roles: set[str] | None = None,
                  allow_tamper: bool = False, admin_key: str = "demo-admin-key",
                  release_enabled: bool = True, demo_mode: bool = False,
+                 permissions_required: bool = False,
+                 approval_ttl_seconds: float = 7 * 24 * 3600.0,
                  clock: Callable[[], float] = time.time) -> None:
         self.store, self.ds, self.p, self.clock = store, ds, p, clock
         self.demo_mode = demo_mode
         self.master = master
         self.dataset_id = ds.dataset_id
         self.release_enabled = release_enabled
+        # When permissions are required, a request with no covering grant is denied. When they are
+        # not, a requester that HAS grants is still held to them: a permission narrows and never
+        # widens, so issuing one always means something, while absence only bites when required.
+        self.permissions_required = permissions_required
+        # A steward approval is itself perishable. Without this, an approval could sit in
+        # `approved_pending_release` indefinitely and be cashed in months later.
+        self.approval_ttl_seconds = float(approval_ttl_seconds)
         self.provenance: dict = {}
         self.admin_hash = hash_key(admin_key)
         self.audit = AuditChain(AuditStore(store), allow_tamper=allow_tamper)
         self.monitor = AnomalyMonitor(AnomalyConfig.from_params(p))
+        # Unlike the window monitor, the disclosure firewall's state is durable: it is reloaded
+        # here so that restarting the process does not hand a patient requester a clean slate.
+        self.disclosure = DisclosureLedger(ds, DisclosureConfig.from_params(p), p)
+        self._load_disclosure_state()
         self.team = AgentTeam(llm or LLM(None, "template"), llm_roles)
         self.timeline: dict[int, list[dict]] = {}
         self._copilot_cache: dict[tuple, dict] = {}
         for r in store.requesters():
             if r["frozen_at"]:
                 self.monitor.freeze(r["id"])
+
+    # ================================================= self-expiring research permissions
+    def _permissions(self, rid: int) -> list[ResearchPermission]:
+        try:
+            return [ResearchPermission.from_json(row)
+                    for row in self.store.research_permissions(rid)]
+        except Exception:  # a store without the table must not break request handling
+            return []
+
+    def _versions(self) -> tuple[str, str]:
+        """The dataset and consent-policy versions a grant is pinned against."""
+        dataset_version = self.provenance.get("source_vcf_sha256") or self.dataset_id
+        policy_version = (self.provenance.get("consent_policy_source_sha256")
+                          or self.provenance.get("consent_records_sha256")
+                          or self.provenance.get("consent_basis", "unknown"))
+        return dataset_version, policy_version
+
+    def _authorize(self, rid: int, clean: dict, now: float,
+                   epsilon: float = 0.0) -> PermissionDecision | None:
+        """Check the request against this requester's grants, or None when none apply."""
+        perms = self._permissions(rid)
+        if not perms and not self.permissions_required:
+            return None
+        dataset_version, policy_version = self._versions()
+        return authorize(perms, clean, now, dataset_version=dataset_version,
+                         policy_version=policy_version, epsilon=epsilon)
+
+    def issue_permission(self, rid: int, issued_by: str, ttl_seconds: float,
+                         purposes: Iterable[str], **scope) -> dict:
+        """Issue a purpose-bound grant that lapses. Steward action; terms are never edited."""
+        if not self.store.requester(rid):
+            raise ServiceError(404, "not_found", "no such requester")
+        now = self.clock()
+        pin = scope.pop("pin_versions", False)
+        if pin:
+            dataset_version, policy_version = self._versions()
+            scope.setdefault("dataset_version", dataset_version)
+            scope.setdefault("policy_version", policy_version)
+        try:
+            perm = new_permission(
+                permission_id=f"perm_{secrets.token_urlsafe(9)}", requester_id=rid,
+                issued_by=issued_by, issued_at=now, ttl_seconds=float(ttl_seconds),
+                purposes=purposes, **scope)
+        except (ValueError, TypeError) as exc:
+            raise ServiceError(422, "invalid_permission", str(exc)) from exc
+        self.store.add_research_permission(perm.to_json())
+        self.audit.append(issued_by, "permission.issued", {
+            "permission_id": perm.permission_id, "requester_id": rid,
+            "expires_at": perm.expires_at, "purposes": sorted(perm.purposes),
+            "max_data_level": perm.max_data_level, "max_epsilon": perm.max_epsilon})
+        return perm.to_json(now=now)
+
+    def revoke_permission(self, permission_id: str, revoked_by: str, reason: str = "") -> dict:
+        """Revoke a grant and propagate it to approvals that have not yet been released.
+
+        Revocation that only affected future requests would leave the dangerous case untouched:
+        an approval already granted and waiting to be cashed in.
+        """
+        held = {p["permission_id"]: p for p in self.store.research_permissions()}
+        if permission_id not in held:
+            raise ServiceError(404, "not_found", "no such research permission")
+        now = self.clock()
+        if not self.store.revoke_research_permission(permission_id, now, revoked_by, reason):
+            raise ServiceError(409, "already_revoked", "this permission is already revoked")
+        rid = int(held[permission_id]["requester_id"])
+        self.audit.append(revoked_by, "permission.revoked", {
+            "permission_id": permission_id, "requester_id": rid, "reason": reason})
+        swept = self._sweep_pending_releases(rid, revoked_by, permission_id)
+        perm = ResearchPermission.from_json(
+            {**held[permission_id], "revoked_at": now, "revoked_by": revoked_by,
+             "revocation_reason": reason})
+        return {**perm.to_json(now=now), "approvals_withdrawn": swept}
+
+    def _sweep_pending_releases(self, rid: int, actor: str, permission_id: str) -> list[int]:
+        """Block approvals awaiting release that this requester can no longer justify."""
+        swept: list[int] = []
+        now = self.clock()
+        for d in self.store.decisions(rid):
+            if d.get("status") != "approved_pending_release":
+                continue
+            req_id = int(d["id"])
+            # Re-authorize against what is left. Another live grant may still cover the request,
+            # in which case the approval stands: revoking one permission is not a blanket stop.
+            decision = self._authorize(rid, d["request"], now)
+            if decision is not None and decision.allowed:
+                continue
+            self.store.update_decision(req_id, outcome="deny", needs_human=0,
+                                       reasons=["research_permission_revoked"])
+            self.store.set_request_status(req_id, "release_blocked")
+            self.audit.append(actor, "release.blocked", {
+                "request_id": req_id, "reason": "research_permission_revoked",
+                "permission_id": permission_id})
+            swept.append(req_id)
+        return swept
+
+    def _charge_permission(self, rid: int, req_id: int, eps: float) -> None:
+        """Draw an answered release down against the grant that authorised it.
+
+        Only the grant the request was authorised under is charged, so a requester cannot spend
+        one permission's allowance and have it silently come out of another.
+        """
+        try:
+            decision = self._authorize(rid, self.store.decision(req_id)["request"], self.clock())
+            if decision is None or not decision.allowed or not decision.permission_id:
+                return
+            total = self.store.charge_permission_epsilon(decision.permission_id, eps)
+            self.audit.append("system:permission", "permission.epsilon_charged", {
+                "request_id": req_id, "permission_id": decision.permission_id,
+                "epsilon": eps, "epsilon_spent": round(total, 6)})
+        except Exception:  # charging must never fail an already-authorised release
+            return
+
+    def permissions(self, rid: int | None = None) -> list[dict]:
+        now = self.clock()
+        return [ResearchPermission.from_json(row).to_json(now=now)
+                for row in self.store.research_permissions(rid)]
+
+    # ------------------------------------------------------------------- synthetic genetic twin
+    def synthetic_twin(self, spec: dict, actor: str = "steward") -> dict:
+        """Build a synthetic stand-in for the record-level access this system never grants.
+
+        Steward-only, and consent-gated by the same `eligible_cohort` path a real request goes
+        through: a donor who refused this purpose is not in the cohort a twin is derived from
+        either. The twin is still derived from real participants, so the report that comes back
+        states its measured residual risk and never claims otherwise.
+
+        Records are withheld unless asked for AND the twin is clean: a generator that reproduced a
+        real participant's genotype is refused serialisation outright rather than handed over with
+        a warning attached, because at that point the "synthetic" data is the real data.
+        """
+        from app.core.twin import TwinConfig, build
+
+        purpose = spec.get("purpose", "disease_research")
+        if purpose not in RESEARCH_PURPOSES:
+            raise ServiceError(422, "invalid_request",
+                               f"purpose must be one of {sorted(RESEARCH_PURPOSES)}")
+        cohort_filter = spec.get("cohort_filter") or {}
+        if not isinstance(cohort_filter, dict):
+            raise ServiceError(422, "invalid_request", "cohort_filter must be an object")
+        try:
+            config = TwinConfig(
+                mode=spec.get("mode", "marginal"),
+                block_size=int(spec.get("block_size", 64)),
+                epsilon=(None if spec.get("epsilon") in (None, "")
+                         else float(spec["epsilon"])),
+                n_records=(None if spec.get("n_records") in (None, "")
+                           else int(spec["n_records"])),
+                seed=int(spec.get("seed", 1337)),
+            )
+        except (TypeError, ValueError) as exc:
+            raise ServiceError(422, "invalid_request", str(exc)) from exc
+
+        creq = ConsentRequest(
+            purpose, spec.get("disease"),
+            False if self.demo_mode else None,
+            # A twin exists to stand in for record-level access, so consent is checked at that
+            # level: anyone who did not agree to individual-level use is out of the cohort.
+            "record", None, cohort_filter,
+            organization_is_nonprofit=True if self.demo_mode else None,
+            demo_mode=self.demo_mode,
+        )
+        elig = eligible_cohort(creq, self.ds.donors)
+        if len(elig.donor_ids) < self.p.k_min:
+            raise ServiceError(422, "cohort_too_small",
+                               f"{len(elig.donor_ids)} donors consented to individual-level use "
+                               f"for this purpose; k_min is {self.p.k_min}")
+        rows = self.ds.rows(elig.donor_ids)
+        by_id = {d.id: d for d in self.ds.donors}
+        pops = [by_id[i].population for i in elig.donor_ids]
+        try:
+            report = build(self.ds.genotypes[rows], pops, config)
+        except ValueError as exc:
+            raise ServiceError(422, "invalid_request", str(exc)) from exc
+
+        clean = report.reidentification["exact_copies"] == 0
+        want_records = bool(spec.get("include_records"))
+        out = report.to_json(include_records=want_records and clean)
+        out["records_withheld"] = None
+        if want_records and not clean:
+            out["records_withheld"] = (
+                f"{report.reidentification['exact_copies']} of {len(report.genotypes)} records are "
+                f"identical to a real participant's genotype, so this is not synthetic data and "
+                f"was not returned. Lower block_size or use the marginal generator."
+            )
+        self.audit.append(actor, "twin.generated", {
+            "config": config.to_json(),
+            "eligible_donors": len(elig.donor_ids),
+            "purpose": purpose,
+            "cohort_filter": cohort_filter,
+            "exact_copies": report.reidentification["exact_copies"],
+            "memorisation": report.reidentification["memorisation"],
+            "membership_auc": report.membership["auc"],
+            "task_utility_retained": report.utility["task_utility_retained"],
+            "records_returned": bool(want_records and clean),
+        })
+        return out
+
+    def simulate_exposure(self, requester_id: int, spec: dict | None = None,
+                          actor: str = "steward") -> dict:
+        """What could this requester, and anyone they can pool answers with, already work out?
+
+        Steward-only. `app.core.disclosure.assess` answers the narrower question the firewall needs
+        in order to decide; this runs the five exposure classes over the same recorded history and
+        returns each one's attack path, assumptions, evidence and confidence, which is what a
+        steward needs in order to understand a decision rather than only receive it.
+
+        Pass a candidate in `spec` to ask what one further answer would open up -- the question in
+        front of someone deciding whether to approve a request. The candidate is never recorded:
+        simulating a release must not itself count as having made it.
+        """
+        from app.core.simulator import simulate
+
+        requester = self.store.requester(requester_id)
+        if not requester:
+            raise ServiceError(404, "not_found", "no such requester")
+
+        candidate = None
+        spec = spec or {}
+        if spec.get("cohort") and spec.get("variants"):
+            candidate = Measurement(
+                query_ref=str(spec.get("query_ref") or "candidate"),
+                cohort=frozenset(int(d) for d in spec["cohort"]),
+                variants=frozenset(int(v) for v in spec["variants"]),
+                fidelity=float(spec.get("fidelity", 1.0)),
+                record_level=bool(spec.get("record_level")),
+                ts=float(spec.get("ts", self.clock())),
+            )
+
+        report = simulate(self.disclosure, self._coalition(requester), candidate, self.p)
+        # Audit view only: the steward's own copy names who is exposed, and the audit log must not.
+        self.audit.append(actor, "exposure.simulated",
+                          {"requester_id": requester_id, **report.to_audit_json()})
+        return report.to_json()
+
+    def _coalition(self, requester: dict) -> list[str]:
+        """Principal keys to assess this requester against.
+
+        A requester's own history always counts. When the requester belongs to an organization, the
+        histories of that organization's other requesters count too: colleagues can pool the
+        answers they were each given, so assessing accounts in isolation would miss exactly the
+        coordination the firewall exists to catch. Requesters with no organization are assessed
+        alone rather than being lumped together, which would invent a coalition that is not there.
+        """
+        rid = int(requester["id"])
+        org = requester.get("organization_id")
+        if not org:
+            return coalition_of([rid])
+        lookup = getattr(self.store, "requester_ids_in_organization", None)
+        if lookup is None:
+            return coalition_of([rid])
+        try:
+            peers = lookup(str(org))
+        except Exception:  # noqa: BLE001 - never fail a request over coalition lookup
+            peers = []
+        return coalition_of({rid, *peers})
+
+    def _load_disclosure_state(self) -> None:
+        reader = getattr(self.store, "disclosure_measurements", None)
+        if reader is None:
+            return
+        try:
+            stored = reader(self.dataset_id)
+        except Exception:  # noqa: BLE001 - a missing table must not stop the service starting
+            return
+        self.disclosure.load_json({
+            key: {"principal": key, "measurements": rows} for key, rows in stored.items()})
 
     # ================================================================== auth / requesters
     def authenticate(self, key: str | None) -> dict | None:
@@ -387,9 +681,10 @@ class GenomeGuardService:
             "data_level": clean["data_level"], "commercial_use_declared": clean["is_commercial"],
             "tier": tier, "cohort_filter": clean["cohort_filter"]})
         hist = self._history(rid)
+        perm_decision = self._authorize(rid, clean, now)
 
         def finish(outcome, reasons, *, elig=None, ladder=None, assess=None, needs_human=False,
-                   private=None, release=None, status=None) -> dict:
+                   private=None, release=None, status=None, disclosure=None) -> dict:
             facts = self._facts(requester, clean, outcome, reasons, elig, ladder, assess, hist)
             facts["agent_recommendation"] = self._advice(requester, outcome, hist, assess)
             text = self._agent("explainer", facts)
@@ -406,6 +701,10 @@ class GenomeGuardService:
             risk = {"consent": elig.counts_only() if elig else {},
                     "assessment": ladder.risk_after if ladder else {},
                     "before": ladder.risk_before if ladder else {}}
+            if disclosure is not None:
+                # Requester-safe projection only: the full assessment (donor ids, relatives and
+                # the witness naming earlier queries) is steward-only and lives in `private`.
+                risk["cumulative_disclosure"] = disclosure.to_public_json()
             self.store.save_decision(req_id, {
                 "outcome": outcome, "reasons": reasons, "risk": risk, "transform": transform,
                 "explanation": text, "needs_human": needs_human, "private": private,
@@ -425,6 +724,16 @@ class GenomeGuardService:
             finish("deny", ["requester_frozen"])
             raise ServiceError(403, "requester_frozen", "this account is frozen pending human "
                                "review", {"request_id": req_id, "reasons": ["requester_frozen"]})
+
+        # -- research permission ----------------------------------------------------------
+        # An authorization gate, deliberately ahead of consent, risk and the ladder: it answers
+        # whether this requester may ask this kind of question at all, and it is the cheapest
+        # check we have. It never widens what follows.
+        if perm_decision is not None:
+            self.audit.append("system:permission", "permission.checked", {
+                "request_id": req_id, **perm_decision.to_json()})
+            if not perm_decision.allowed:
+                return finish("deny", ["research_permission_denied", perm_decision.reason])
 
         # -- credential tier ------------------------------------------------------------
         level = clean["data_level"]
@@ -475,6 +784,18 @@ class GenomeGuardService:
         if a.action != "ok":
             self._alert(rid, a, req_id)
 
+        # -- cumulative disclosure firewall -----------------------------------------------
+        # The monitor above judges the last 15 minutes of behaviour. This judges what the
+        # requester (and its coalition) has been told over the lifetime of its access, which is
+        # what a patient or coordinated requester exploits.
+        candidate = measurement_from_release(
+            f"request:{req_id}", elig.donor_ids, ladder.plan.variant_idx, ladder.plan.level,
+            bin_width=ladder.plan.bin_width, epsilon=ladder.plan.epsilon, ts=now, p=self.p)
+        disc = self.disclosure.assess(self._coalition(requester), candidate)
+        self.audit.append("system:disclosure", "disclosure.assessed",
+                          {"request_id": req_id, **disc.to_audit_json()})
+        kw["disclosure"] = disc
+
         private = {"kind": "release", "plan": {
             "level": ladder.plan.level, "variant_idx": list(ladder.plan.variant_idx),
             "bin_width": ladder.plan.bin_width, "epsilon": ladder.plan.epsilon},
@@ -487,6 +808,18 @@ class GenomeGuardService:
 
         if a.blocked and a.action != "freeze":
             return finish("deny", ["differencing_guard"], **kw)
+        if disc.action == "block":
+            # Individually permitted answers would combine into an identification. Deny, and keep
+            # the derived witness in the private record so a steward can see which earlier
+            # approvals created the risk.
+            return finish("deny", ["cumulative_disclosure_block", *disc.reasons],
+                          private={**private, "kind": "cumulative_disclosure",
+                                   "disclosure": disc.to_json()}, **kw)
+        if disc.action in ("generalize", "delay"):
+            return finish("escalate", ["cumulative_disclosure_review", *disc.reasons],
+                          needs_human=True,
+                          private={**private, "kind": "cumulative_disclosure",
+                                   "disclosure": disc.to_json()}, **kw)
         if a.action == "freeze":
             self.store.set_frozen(rid, True)
             self.audit.append("system:anomaly", "requester.frozen", {
@@ -524,16 +857,34 @@ class GenomeGuardService:
         assert plan.level != "record", "genotype rows are never returned"
         if eps:
             self._charge(rid, eps)
+            self._charge_permission(rid, req_id, eps)
         out = materialize(self.ds.genotypes, donor_ids, plan, np.random.default_rng(req_id))
         out["variant_ids"] = [int(v) + 1 for v in plan.variant_idx]
         out["n_donors"] = len(donor_ids)
         out["epsilon_spent"] = eps
+        self._record_disclosure(rid, req_id, donor_ids, plan, eps)
         self._record_donor_access(req_id, rid, donor_ids)
         self.audit.append("system", "release.issued", {
             "request_id": req_id, "level": plan.level, "n_variants": len(plan.variant_idx),
             "n_donors": len(donor_ids), "epsilon": eps,
             "release_sha256": hashlib.sha256(json.dumps(out, sort_keys=True).encode()).hexdigest()})
         return out
+
+    def _record_disclosure(self, rid: int, req_id: int, donor_ids: list[int],
+                           plan: TransformPlan, eps: float) -> None:
+        """Add an ANSWERED release to the cumulative knowledge state, in memory and on disk.
+
+        Only answers are recorded. A denied or held request teaches the requester nothing, so
+        recording it would penalise them for a question they never got an answer to.
+        """
+        m = measurement_from_release(
+            f"request:{req_id}", donor_ids, plan.variant_idx, plan.level,
+            bin_width=plan.bin_width, epsilon=plan.epsilon or (eps or None),
+            ts=self.clock(), p=self.p)
+        self.disclosure.record(str(rid), m)
+        writer = getattr(self.store, "add_disclosure_measurement", None)
+        if writer is not None:
+            writer(rid, self.dataset_id, m.to_json())
 
     # ------------------------------------------------------------------ monitor plumbing
     def _record_timeline(self, rid: int, now: float, a, cohort_n: int) -> None:
@@ -631,6 +982,18 @@ class GenomeGuardService:
         if (priv.get("dataset_version") != dataset_version
                 or priv.get("policy_version") != policy_version):
             return block("dataset_or_policy_version_changed")
+
+        # An approval is perishable. The version pins above catch the DATA changing underneath a
+        # decision; they cannot catch the decision itself going stale, so an approval that is
+        # never released simply lapses rather than waiting indefinitely to be cashed in.
+        if self.approval_ttl_seconds > 0 and d.get("reviewed_at"):
+            try:
+                approved_at = datetime.fromisoformat(d["reviewed_at"]).timestamp()
+            except (TypeError, ValueError):
+                approved_at = None
+            if approved_at is not None and self.clock() - approved_at > self.approval_ttl_seconds:
+                return block("approval_expired")
+
         rid = d["requester_id"]
         requester = self.store.requester(rid)
         if not requester or rid in self.monitor.frozen:
@@ -640,6 +1003,14 @@ class GenomeGuardService:
         if ((r["data_level"] == "record" and tier != "controlled")
                 or (tier == "anonymous" and r["data_level"] not in ("boolean", "count"))):
             return block("credential_insufficient")
+
+        # Re-check the grant as it stands now, not as it stood at approval: this is where an
+        # expiry or a revocation between approval and release actually takes effect.
+        perm_decision = self._authorize(rid, r, self.clock())
+        if perm_decision is not None and not perm_decision.allowed:
+            self.audit.append(f"human:{reviewer}", "permission.checked", {
+                "request_id": req_id, **perm_decision.to_json()})
+            return block(f"research_permission_{perm_decision.reason}")
 
         pop = r["cohort_filter"].get("population")
         # Re-evaluate using demo-only simulated attributes; research mode remains fail-closed.
@@ -1194,7 +1565,13 @@ class GenomeGuardService:
 
     def exposure(self, req_id: int) -> dict:
         """Family-exposure graph for the UI. Nodes use pseudonyms (S1.., R1..); no donor ids, no
-        genotypes. SIMULATED MODEL: expected-average kinship, not a forecast about any database."""
+        genotypes.
+
+        SIMULATED MODEL, not a forecast about any database. A node's `shared` is the upper
+        quantile of what the pair might actually share, matching the bound the firewall applies;
+        its `degree` stays on the pedigree's expected sharing, which is what names the structural
+        relationship. See `core/kinship.py` for why the bound sits on the tail.
+        """
         d = self.store.decision(req_id, with_release=False)
         if not d:
             raise ServiceError(404, "not_found", "no such request")
@@ -1214,7 +1591,12 @@ class GenomeGuardService:
                 nodes.append({"id": sid, "kind": "carrier", "label": "Rare-variant carrier"})
             for s in subs:
                 for other, relation, shared in self.ds.relatives.get(s, []):
-                    if shared < self.p.exposure_min_shared:
+                    # Same band the firewall bounds on, so the graph and the decision cannot
+                    # disagree about who is implicated or about how much they might share. The
+                    # DEGREE below stays on the pedigree's expectation: it labels the structural
+                    # relationship, and -log2 of a tail quantile is not a degree of anything.
+                    band = sharing_band(str(relation), float(shared))
+                    if band.upper < self.p.exposure_min_shared:
                         continue
                     if other not in seen:
                         rid_ = f"R{k + 1}.{len([n for n in nodes if n['kind'] == 'relative']) + 1}"
@@ -1226,12 +1608,15 @@ class GenomeGuardService:
                             deg = str(round(-np.log2(shared)))
                             by_degree[deg] = by_degree.get(deg, 0) + 1
                     node = next(n for n in nodes if n["id"] == seen[other])
-                    if node["kind"] == "relative" and shared > node["shared"]:
-                        node["shared"] = round(shared, 4)
+                    if node["kind"] == "relative" and band.upper > node["shared"]:
+                        node["shared"] = round(band.upper, 4)
                         node["relation"] = inverse_relation(relation) if self._is_a(
                             s, other, relation) else relation
+                    # The band here too, so an edge and the node it reaches cannot show
+                    # different figures for the same pair, and so the "up to" the tooltip says
+                    # is actually what the number is.
                     edges.append({"from": seen[s], "to": seen[other], "relation": relation,
-                                  "shared": round(shared, 4)})
+                                  "shared": round(band.upper, 4)})
             families.append({"family": f"Family {k + 1}", "nodes": nodes, "edges": edges})
         return {"request_id": req_id, "families": families,
                 "totals": {"subjects": len(subjects), "exposed_relatives": total,
@@ -1575,7 +1960,9 @@ def bootstrap(settings=None, p: Params = DEFAULT, store: Store | None = None,
     # monitoring, and independent release controls have been verified.
     svc = GenomeGuardService(store, ds, p, master=master, llm=llm, allow_tamper=s.allow_tamper_demo,
                              admin_key=s.admin_api_key, release_enabled=_release_enabled_for_mode(s),
-                             demo_mode=s.demo_mode, **kwargs)
+                             demo_mode=s.demo_mode,
+                             permissions_required=s.permissions_required,
+                             approval_ttl_seconds=s.approval_ttl_seconds, **kwargs)
     if stored_meta.get("provenance_unknown"):
         kind = "unknown"
     elif stored_meta.get("genotypes_real") is True:

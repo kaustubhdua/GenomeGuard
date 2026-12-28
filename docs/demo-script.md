@@ -46,13 +46,44 @@ Open **Red-team results**, membership inference.
 - Open **Steward review**: the copilot recommends, a human decides, and it only works from approved summaries and cannot grant access.
 - Close with the limits, in your own words: synthetic data, simplified attackers written by the same team as the defences, slow attackers (gap over 15 minutes) evade the rate-based monitor, and a privileged operator could rewrite the database and recompute hashes.
 
+## The closer: two institutions, one withdrawal
+
+The single most distinctive thing to show. Open **Relational walkthrough** (steward view), or run
+`make demo-relational` in a second terminal for the same story with each claim checked.
+
+Say it as three beats, pausing after the second:
+
+1. "Thornbury Institute asks for allele frequencies across 231 consented participants. Every check
+   agrees. We answer it, and we record exactly what we answered."
+2. "A participant withdraws consent. We honour it: they leave the cohort. **That is correct
+   behaviour, and it is also what creates the problem.**"
+3. "Ninety days later, a partner site asks the identical question. Judged on its own it is just as
+   reasonable. But its cohort is the first cohort minus one person, so the difference between the
+   two answers *is* that person's genotype. We refuse it, and we can say exactly which earlier
+   approval made it dangerous."
+
+Then show the two columns side by side: the requester is told an action and a count; the steward is
+told which earlier approval caused it, which participant is resolved, and which relatives are
+exposed. Point out that two grandparents are exposed who were never queried and never consented to
+anything here — "withdrawing consent does not withdraw a relative's genome."
+
+Finish on the defence table: role-based access control, per-query privacy checks and the
+fifteen-minute behavioural monitor all allow this, and each of those verdicts is correct on its own
+terms. Only the cumulative ledger refuses it, because it stores knowledge rather than behaviour.
+
+Be straight about the limit on the same screen: the two sites share an organization, which is why
+their knowledge is pooled. Two unaffiliated institutions would be assessed separately and this
+would not fire. It is on the page under "Limits of this demonstration" — read it out rather than
+waiting to be asked.
+
 ## Likely questions
 
 | Question | Honest answer |
 |---|---|
 | Is this real genomic data? | The local demo is synthetic. The hosted research instance uses public 1000 Genomes genotypes with a dataset-level policy mapping, which is not participant-specific consent. |
 | Is it differentially private? | It adds Laplace noise with a simple budget under sequential composition. It is not a formal accountant. |
-| What does the monitor miss? | Patient attackers. At a 10-minute gap it freezes 0% of the scripted attackers; the k-minimum, differencing guard and epsilon budget still limit them. |
+| What does the monitor miss? | Patient attackers. At a 10-minute gap the behavioural monitor freezes 0% of the scripted attackers, and its state is in-memory so a restart clears it. That is what the cumulative disclosure ledger is for: it is durable, never expires, and prevents 100% of the scripted patient differencing attempts at every spacing tested. The k-minimum and epsilon budget apply throughout. |
+| Why does honouring a withdrawal create a leak? | Because the cohort changes by exactly one person, so two otherwise identical answers subtract to that person's genotype. Honouring the withdrawal is still correct; the fix is to notice the combination, which is what the ledger does. See `make demo-relational`. |
 | False positives? | 0 of 500 simulated researcher sessions flagged, but that traffic is our assumption, not measured logs. |
 | Could it be used clinically? | No. It is research software. |
 

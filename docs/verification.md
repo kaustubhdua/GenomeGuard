@@ -68,3 +68,137 @@ See [the completion audit](completion-audit-2026-10-26.md), [hosted deployment r
 ## Final verification statement
 
 Current evidence supports describing GenomeGuard as a hosted **public-genotype research prototype** with automated regression coverage. It does not support describing the service as production-ready for private participant data, controlled-access genomic data, or clinical decisions. Keep readiness fail-closed until the controls above are implemented and verified.
+
+## One command, and what it refuses to hide
+
+`make verify` runs the whole gate -- lint, the full test suite, all four evaluations, both
+end-to-end demonstrations, and the browser checks -- and prints one verdict. It exists because the
+repository had twenty-five make targets and no answer to "does this actually work", which left
+each reviewer to guess the set and the order.
+
+It is built around one rule: **never report green over coverage that did not run.** Three parts of
+the suite depend on optional prerequisites and skip silently without them. So the script names each
+one before it starts, and repeats anything that skipped under a "Not verified" heading after the
+result:
+
+```
+  postgresql         not configured -- production persistence tests will SKIP
+                     get a disposable cluster: eval "$(scripts/pg_test_db.sh)"
+...
+Not verified
+  26 test(s) skipped. Causes, in this environment:
+    - PostgreSQL not configured: the production persistence layer was NOT tested.
+
+All 2 stage(s) passed.
+Green, but see 'Not verified' above.
+```
+
+That wording is not decoration. Silently skipped tests have hidden three real defects in this
+repository, one of them a production bug in the migration path that reported success and applied
+nothing (docs/postgresql-operations.md). A gate that prints "passed" without saying what it did not
+look at reproduces exactly that failure.
+
+### Two gaps this exercise found
+
+**The browser checks could not run at all.** Five smoke scripts drive a real Chromium through
+Playwright, and that dependency was declared in no manifest -- only, four separate times and with
+no version bound, in CI workflow yaml. `make ui-smoke` therefore died on a bare
+`ModuleNotFoundError` in any fresh checkout, so the user interface was never verifiable outside
+CI. Playwright is now the `browser` extra, the four workflows install that extra instead of an
+unpinned package, and the scripts share `scripts/_browser.py`, which reports what to install and
+honours `CHROMIUM_PATH` for machines that already ship a browser.
+
+**The lint gate skipped its own tooling.** `make lint` covered `backend` only, so `scripts/` --
+the deployment, migration and smoke tooling -- had never been linted, and carried ten defects.
+They were mechanical (nine exception chains, one import order) and are fixed; `make lint` now
+covers both trees.
+
+### And one the gate found in itself
+
+The first version of this script ran `ruff check backend` directly instead of calling `make lint`.
+When the make target was widened to cover `scripts/`, the gate did not follow: a deliberate syntax
+error in `scripts/` produced `lint PASS` and `All 2 stage(s) passed`, exit 0. Two definitions of
+the same check had drifted within a single commit -- the same shape of bug as the one-URL and
+two-URL migration paths. It now calls `make lint`, and the failure was re-tested afterwards: the
+same injected error yields `lint FAIL`, `1 of 2 stage(s) FAILED`, and a non-zero exit.
+
+The lesson is cheap to state and apparently expensive to learn: a check that is defined twice is a
+check that will eventually be wrong in one of the two places, and a gate nobody has watched fail is
+not known to work.
+
+## Verifying the verifier
+
+Finding that bug by hand raised the obvious question: what checks the thing that checks everything?
+Nothing did. Shell sits outside ruff's reach, so all three scripts -- the gate, the disposable
+PostgreSQL cluster, and the encrypted backup and restore verification -- had never been subject to
+any static check at all, while 193 Python files had.
+
+Two things now cover them.
+
+**shellcheck runs in `make lint`,** beside ruff, and CI installs it so the check is enforced rather
+than incidental. Where it is missing the target says so in as many words -- "shellcheck is not
+installed, so scripts/\*.sh were NOT checked" -- and `make verify` lists it with the other
+prerequisites and repeats it under "Not verified". It found two issues, both informational and both
+correct as written: a deliberate single-quoted command shown for the reader to type, now carrying a
+documented `disable` directive, and an `ls` of a glob in `pg_test_db.sh`, now a `printf` over the
+glob, which is better practice and behaves identically (the no-match case still leaves the pattern
+literal, which the existing `-x` guard rejects).
+
+**`backend/tests/test_verify_gate.py` tests the gate's contract,** and its central test is
+structural: *every stage must delegate to a make target rather than restate its command.* That is
+the shipped bug, encoded. Each guard was confirmed against the fault it is meant to catch, rather
+than assumed:
+
+| Fault reintroduced | Test that caught it |
+| --- | --- |
+| `run_stage "lint" .venv/bin/ruff check backend` | `test_every_stage_delegates_to_a_make_target` |
+| `run_stage "lint" make linttt` | `test_every_target_the_gate_names_actually_exists` |
+| an unquoted variable in a `[ -n $x ]` test | `test_every_shell_script_passes_shellcheck` |
+
+Applying its own rule to itself found a second duplicate immediately: the tests stage ran
+`pytest backend/tests -q` rather than `make test`. The two select the same tests today only because
+`pyproject.toml` sets `testpaths`, and only one of them would have followed a change to the target.
+It now calls `make test`.
+
+CI is not asked to run `make verify` as well. It already runs every stage separately, with its own
+timeouts and artifact handling; what was unverified was the gate script itself, and that is what
+these tests cover. Duplicating the run would add half an hour and a second definition of the gate --
+which is the mistake this whole section is about.
+
+## The fresh-checkout claim, actually tested
+
+Everything above asserts how the gate behaves "in a fresh checkout". That claim had never been
+run, so it was: clone the pushed branch into an empty directory, `make setup`, then
+`make verify ARGS=--quick`, with none of the optional prerequisites installed.
+
+```
+  postgresql         not configured -- production persistence tests will SKIP
+                     get a disposable cluster: eval "$(scripts/pg_test_db.sh)"
+  browser            absent -- browser checks will SKIP (pip install -e ".[browser]")
+  shellcheck         installed
+  ml extra           absent -- model tests will SKIP (pip install -e ".[ml]")
+
+  lint                         PASS     0s
+  tests                        PASS   114s
+                               839 passed, 29 skipped
+
+Not verified
+  29 test(s) skipped. Causes, in this environment:
+    - PostgreSQL not configured: the production persistence layer was NOT tested.
+    - ml extra absent: the detector model tests were NOT run.
+
+All 2 stage(s) passed.
+Green, but see 'Not verified' above.
+```
+
+Three things this establishes that the usual run cannot. `make setup` and the documented first
+commands work from nothing. Each absent prerequisite is detected and reported with the command that
+fixes it. And the skip accounting is arithmetically right: 26 PostgreSQL tests plus 3 model tests
+is the 29 reported, against 26 in a container where only PostgreSQL was missing -- so the count
+tracks the causes rather than being a number printed beside them.
+
+Worth stating plainly: a reviewer who clones this repository and runs `make verify` gets a green
+result over roughly 3% of the suite unrun, and is told so twice, with both reasons and both
+remedies. That is the intended behaviour. The alternative -- failing without PostgreSQL -- would
+make the gate unusable as a first command, and `make test-postgres` already exists for the case
+where skipping is not acceptable.
