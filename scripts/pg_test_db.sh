@@ -23,7 +23,9 @@ DB="${GG_PG_TEST_DB:-genomeguard_test}"
 if command -v initdb >/dev/null 2>&1; then
   BIN="$(dirname "$(command -v initdb)")"
 else
-  BIN="$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1 || true)"
+  # printf over the glob rather than parsing ls. With no match the pattern stays
+  # literal, which the -x guard below rejects just as an empty value would.
+  BIN="$(printf '%s\n' /usr/lib/postgresql/*/bin | sort -V | tail -1)"
 fi
 if [ -z "${BIN:-}" ] || [ ! -x "$BIN/initdb" ]; then
   echo "error: no PostgreSQL server binaries found (looked for initdb and /usr/lib/postgresql/*/bin)" >&2

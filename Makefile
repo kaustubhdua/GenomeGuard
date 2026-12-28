@@ -36,6 +36,12 @@ pg-test-db:
 
 lint:
 	.venv/bin/ruff check backend scripts
+	@if command -v shellcheck >/dev/null 2>&1; then \
+		shellcheck scripts/*.sh; \
+	else \
+		echo "note: shellcheck is not installed, so scripts/*.sh were NOT checked"; \
+		echo "      install it with: apt-get install -y shellcheck"; \
+	fi
 
 eval:
 	PYTHONPATH=backend $(PY) -m redteam.run_eval

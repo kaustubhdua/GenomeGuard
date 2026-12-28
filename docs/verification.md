@@ -125,3 +125,42 @@ same injected error yields `lint FAIL`, `1 of 2 stage(s) FAILED`, and a non-zero
 The lesson is cheap to state and apparently expensive to learn: a check that is defined twice is a
 check that will eventually be wrong in one of the two places, and a gate nobody has watched fail is
 not known to work.
+
+## Verifying the verifier
+
+Finding that bug by hand raised the obvious question: what checks the thing that checks everything?
+Nothing did. Shell sits outside ruff's reach, so all three scripts -- the gate, the disposable
+PostgreSQL cluster, and the encrypted backup and restore verification -- had never been subject to
+any static check at all, while 193 Python files had.
+
+Two things now cover them.
+
+**shellcheck runs in `make lint`,** beside ruff, and CI installs it so the check is enforced rather
+than incidental. Where it is missing the target says so in as many words -- "shellcheck is not
+installed, so scripts/\*.sh were NOT checked" -- and `make verify` lists it with the other
+prerequisites and repeats it under "Not verified". It found two issues, both informational and both
+correct as written: a deliberate single-quoted command shown for the reader to type, now carrying a
+documented `disable` directive, and an `ls` of a glob in `pg_test_db.sh`, now a `printf` over the
+glob, which is better practice and behaves identically (the no-match case still leaves the pattern
+literal, which the existing `-x` guard rejects).
+
+**`backend/tests/test_verify_gate.py` tests the gate's contract,** and its central test is
+structural: *every stage must delegate to a make target rather than restate its command.* That is
+the shipped bug, encoded. Each guard was confirmed against the fault it is meant to catch, rather
+than assumed:
+
+| Fault reintroduced | Test that caught it |
+| --- | --- |
+| `run_stage "lint" .venv/bin/ruff check backend` | `test_every_stage_delegates_to_a_make_target` |
+| `run_stage "lint" make linttt` | `test_every_target_the_gate_names_actually_exists` |
+| an unquoted variable in a `[ -n $x ]` test | `test_every_shell_script_passes_shellcheck` |
+
+Applying its own rule to itself found a second duplicate immediately: the tests stage ran
+`pytest backend/tests -q` rather than `make test`. The two select the same tests today only because
+`pyproject.toml` sets `testpaths`, and only one of them would have followed a change to the target.
+It now calls `make test`.
+
+CI is not asked to run `make verify` as well. It already runs every stage separately, with its own
+timeouts and artifact handling; what was unverified was the gate script itself, and that is what
+these tests cover. Duplicating the run would add half an hour and a second definition of the gate --
+which is the mistake this whole section is about.

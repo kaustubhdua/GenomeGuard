@@ -95,6 +95,10 @@ over skipped coverage is the failure mode it exists to prevent: in this reposito
 skipped tests have already hidden real bugs. Use `make verify ARGS=--quick` for lint and tests
 only.
 
+`make lint` covers both Python (ruff, over `backend` and `scripts`) and shell (shellcheck, over
+`scripts/*.sh`). Install shellcheck with `apt-get install -y shellcheck`; without it the target
+says plainly that the shell scripts were not checked rather than passing quietly.
+
 The individual targets remain available:
 
 ```bash

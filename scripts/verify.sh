@@ -50,6 +50,9 @@ if [ -n "${GG_TEST_DATABASE_URL:-}" ]; then
     PG_READY=1
 else
     printf '  %-18s \033[33mnot configured\033[0m -- production persistence tests will SKIP\n' "postgresql"
+    # The single quotes are deliberate: this prints the command for the reader to
+    # type, so $( ) must survive verbatim rather than being expanded here.
+    # shellcheck disable=SC2016
     echo  '                     get a disposable cluster: eval "$(scripts/pg_test_db.sh)"'
     PG_READY=0
 fi
@@ -65,6 +68,14 @@ if "$PY" -c "import playwright" 2>/dev/null; then
 else
     printf '  %-18s \033[33mabsent\033[0m -- browser checks will SKIP (pip install -e ".[browser]")\n' "browser"
     BROWSER_READY=0
+fi
+
+if command -v shellcheck >/dev/null 2>&1; then
+    printf '  %-18s installed\n' "shellcheck"
+    SHELLCHECK_READY=1
+else
+    printf '  %-18s \033[33mabsent\033[0m -- scripts/*.sh will NOT be checked, this one included\n' "shellcheck"
+    SHELLCHECK_READY=0
 fi
 
 if "$PY" -c "import sklearn" 2>/dev/null; then
@@ -108,7 +119,10 @@ bold "Static checks"
 run_stage "lint" make lint
 
 bold "Tests"
-run_stage "tests" "$PY" -m pytest backend/tests -q
+# `make test` rather than a second spelling of its pytest invocation: pyproject
+# sets testpaths, so the two select the same tests today, but only one of them
+# would follow a change to the target. The lint stage already learned this.
+run_stage "tests" make test
 
 # Pull the real counts out of the suite's own summary rather than asserting them.
 SUITE_LOG="$LOGDIR/tests.log"
@@ -138,10 +152,12 @@ fi
 echo
 # Report the gaps before the verdict: a green gate over skipped coverage is the
 # failure mode this script exists to prevent.
-if [ "$SKIPPED" -gt 0 ] || [ "${BROWSER_SKIPPED:-0}" -eq 1 ]; then
+if [ "$SKIPPED" -gt 0 ] || [ "${BROWSER_SKIPPED:-0}" -eq 1 ] || [ "${SHELLCHECK_READY:-1}" -eq 0 ]; then
     bold "Not verified"
     [ "${BROWSER_SKIPPED:-0}" -eq 1 ] && \
         echo '  - No browser available: the user interface was NOT exercised.'
+    [ "${SHELLCHECK_READY:-1}" -eq 0 ] && \
+        echo '  - shellcheck absent: the shell scripts, this gate among them, were NOT checked.'
     [ "$SKIPPED" -gt 0 ] && echo  "  $SKIPPED test(s) skipped. Causes, in this environment:"
     [ "$PG_READY" -eq 0 ] && echo '    - PostgreSQL not configured: the production persistence layer was NOT tested.'
     [ "$ML_READY" -eq 0 ] && echo '    - ml extra absent: the detector model tests were NOT run.'
@@ -158,7 +174,8 @@ fi
 
 if [ "$FAILED" -eq 0 ]; then
     bold "All ${#STAGES[@]} stage(s) passed."
-    if [ "$SKIPPED" -gt 0 ] || [ "${BROWSER_SKIPPED:-0}" -eq 1 ]; then
+    if [ "$SKIPPED" -gt 0 ] || [ "${BROWSER_SKIPPED:-0}" -eq 1 ] \
+            || [ "${SHELLCHECK_READY:-1}" -eq 0 ]; then
         echo "Green, but see 'Not verified' above."
     fi
     echo "Logs: $LOGDIR"
