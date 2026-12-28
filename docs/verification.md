@@ -164,3 +164,41 @@ CI is not asked to run `make verify` as well. It already runs every stage separa
 timeouts and artifact handling; what was unverified was the gate script itself, and that is what
 these tests cover. Duplicating the run would add half an hour and a second definition of the gate --
 which is the mistake this whole section is about.
+
+## The fresh-checkout claim, actually tested
+
+Everything above asserts how the gate behaves "in a fresh checkout". That claim had never been
+run, so it was: clone the pushed branch into an empty directory, `make setup`, then
+`make verify ARGS=--quick`, with none of the optional prerequisites installed.
+
+```
+  postgresql         not configured -- production persistence tests will SKIP
+                     get a disposable cluster: eval "$(scripts/pg_test_db.sh)"
+  browser            absent -- browser checks will SKIP (pip install -e ".[browser]")
+  shellcheck         installed
+  ml extra           absent -- model tests will SKIP (pip install -e ".[ml]")
+
+  lint                         PASS     0s
+  tests                        PASS   114s
+                               839 passed, 29 skipped
+
+Not verified
+  29 test(s) skipped. Causes, in this environment:
+    - PostgreSQL not configured: the production persistence layer was NOT tested.
+    - ml extra absent: the detector model tests were NOT run.
+
+All 2 stage(s) passed.
+Green, but see 'Not verified' above.
+```
+
+Three things this establishes that the usual run cannot. `make setup` and the documented first
+commands work from nothing. Each absent prerequisite is detected and reported with the command that
+fixes it. And the skip accounting is arithmetically right: 26 PostgreSQL tests plus 3 model tests
+is the 29 reported, against 26 in a container where only PostgreSQL was missing -- so the count
+tracks the causes rather than being a number printed beside them.
+
+Worth stating plainly: a reviewer who clones this repository and runs `make verify` gets a green
+result over roughly 3% of the suite unrun, and is told so twice, with both reasons and both
+remedies. That is the intended behaviour. The alternative -- failing without PostgreSQL -- would
+make the gate unusable as a first command, and `make test-postgres` already exists for the case
+where skipping is not acceptable.
