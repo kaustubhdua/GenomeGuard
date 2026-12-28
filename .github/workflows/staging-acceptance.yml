@@ -25,7 +25,7 @@ jobs:
       - name: Install browser acceptance dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install playwright
+          python -m pip install -e ".[browser]"
           python -m playwright install --with-deps chromium
       - name: Verify hosted public UI routes and mobile layouts
         run: python scripts/live_ui_smoke.py --base https://genomeguard-staging-pr122.onrender.com --timeout 30000

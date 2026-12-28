@@ -14,7 +14,7 @@ import sys
 from urllib.parse import urlparse
 from urllib.request import urlopen
 
-from playwright.sync_api import sync_playwright
+from _browser import launch_chromium, require_playwright
 
 PAGES = ["#/overview", "#/requests", "#/request/1", "#/family/1", "#/anomalies",
          "#/audit", "#/donor", "#/redteam", "#/federated", "#/variants", "#/dataset-qc",
@@ -56,8 +56,9 @@ def main() -> int:
     except Exception:
         pass
     pages = PAGES if steward_enabled else [route for route in PAGES if route not in STEWARD_ONLY_PAGES]
+    sync_playwright = require_playwright()
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, args=["--no-sandbox"])
+        browser = launch_chromium(p)
         for theme in ("light", "dark"):
             ctx = browser.new_context(viewport={"width": 1280, "height": 900})
             ctx.add_init_script(f"localStorage.setItem(\"gg_theme\", \"{theme}\")")

@@ -9,7 +9,7 @@ import os
 import sys
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+from _browser import launch_chromium, require_playwright
 
 PAGES = ["#/overview", "#/requests", "#/request/1", "#/family/1", "#/anomalies",
          "#/audit", "#/donor", "#/redteam", "#/federated"]
@@ -32,8 +32,9 @@ def main() -> int:
     if not axe_path or not Path(axe_path).is_file():
         parser.error("AXE_CORE_PATH must point to a local axe-core JavaScript file")
 
+    sync_playwright = require_playwright()
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, args=["--no-sandbox"])
+        browser = launch_chromium(p)
         for theme in ("light", "dark"):
             ctx = browser.new_context(viewport={"width": 1280, "height": 900},
                                       reduced_motion="reduce")

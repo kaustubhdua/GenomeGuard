@@ -10,7 +10,7 @@ import json
 import sys
 from urllib.parse import urlparse
 
-from playwright.sync_api import sync_playwright
+from _browser import launch_chromium, require_playwright
 
 FAILURES: list[str] = []
 
@@ -60,8 +60,9 @@ def main() -> int:
             return route.continue_()
         return fulfill(route, 200, {})
 
+    sync_playwright = require_playwright()
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, args=["--no-sandbox"])
+        browser = launch_chromium(p)
         context = browser.new_context(viewport={"width": 1280, "height": 900})
         page = context.new_page()
         page.route("**/*", mock_api)

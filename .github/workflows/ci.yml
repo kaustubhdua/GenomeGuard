@@ -113,7 +113,7 @@ jobs:
         run: .venv/bin/python -m compileall -q backend scripts
       - name: Install browser smoke-test dependencies
         run: |
-          .venv/bin/pip install playwright
+          .venv/bin/pip install -e ".[browser]"
           .venv/bin/python -m playwright install --with-deps chromium
       - name: Install pinned axe-core accessibility rules
         run: npm install --prefix /tmp/gg-axe --no-save --package-lock=false axe-core@4.14.0

@@ -34,6 +34,11 @@ dev = ["pytest>=8.0", "ruff>=0.4", "httpx>=0.26", "jsonschema>=4.22,<5"]
 synth = ["msprime>=1.3"]
 reference = ["openpyxl>=3.1"]
 ml = ["pandas>=2.2,<4", "scikit-learn>=1.5,<2", "joblib>=1.4,<2"]
+# The browser smoke scripts (scripts/*_ui_smoke.py, live_accessibility_smoke.py)
+# drive a real Chromium. Undeclared until now, so `make ui-smoke` died on a bare
+# ModuleNotFoundError in any fresh checkout. Set CHROMIUM_PATH to reuse a
+# browser the machine already has instead of `playwright install chromium`.
+browser = ["playwright>=1.44,<2"]
 
 [tool.setuptools.packages.find]
 where = ["backend"]

@@ -68,3 +68,60 @@ See [the completion audit](completion-audit-2026-10-26.md), [hosted deployment r
 ## Final verification statement
 
 Current evidence supports describing GenomeGuard as a hosted **public-genotype research prototype** with automated regression coverage. It does not support describing the service as production-ready for private participant data, controlled-access genomic data, or clinical decisions. Keep readiness fail-closed until the controls above are implemented and verified.
+
+## One command, and what it refuses to hide
+
+`make verify` runs the whole gate -- lint, the full test suite, all four evaluations, both
+end-to-end demonstrations, and the browser checks -- and prints one verdict. It exists because the
+repository had twenty-five make targets and no answer to "does this actually work", which left
+each reviewer to guess the set and the order.
+
+It is built around one rule: **never report green over coverage that did not run.** Three parts of
+the suite depend on optional prerequisites and skip silently without them. So the script names each
+one before it starts, and repeats anything that skipped under a "Not verified" heading after the
+result:
+
+```
+  postgresql         not configured -- production persistence tests will SKIP
+                     get a disposable cluster: eval "$(scripts/pg_test_db.sh)"
+...
+Not verified
+  26 test(s) skipped. Causes, in this environment:
+    - PostgreSQL not configured: the production persistence layer was NOT tested.
+
+All 2 stage(s) passed.
+Green, but see 'Not verified' above.
+```
+
+That wording is not decoration. Silently skipped tests have hidden three real defects in this
+repository, one of them a production bug in the migration path that reported success and applied
+nothing (docs/postgresql-operations.md). A gate that prints "passed" without saying what it did not
+look at reproduces exactly that failure.
+
+### Two gaps this exercise found
+
+**The browser checks could not run at all.** Five smoke scripts drive a real Chromium through
+Playwright, and that dependency was declared in no manifest -- only, four separate times and with
+no version bound, in CI workflow yaml. `make ui-smoke` therefore died on a bare
+`ModuleNotFoundError` in any fresh checkout, so the user interface was never verifiable outside
+CI. Playwright is now the `browser` extra, the four workflows install that extra instead of an
+unpinned package, and the scripts share `scripts/_browser.py`, which reports what to install and
+honours `CHROMIUM_PATH` for machines that already ship a browser.
+
+**The lint gate skipped its own tooling.** `make lint` covered `backend` only, so `scripts/` --
+the deployment, migration and smoke tooling -- had never been linted, and carried ten defects.
+They were mechanical (nine exception chains, one import order) and are fixed; `make lint` now
+covers both trees.
+
+### And one the gate found in itself
+
+The first version of this script ran `ruff check backend` directly instead of calling `make lint`.
+When the make target was widened to cover `scripts/`, the gate did not follow: a deliberate syntax
+error in `scripts/` produced `lint PASS` and `All 2 stage(s) passed`, exit 0. Two definitions of
+the same check had drifted within a single commit -- the same shape of bug as the one-URL and
+two-URL migration paths. It now calls `make lint`, and the failure was re-tested afterwards: the
+same injected error yields `lint FAIL`, `1 of 2 stage(s) FAILED`, and a non-zero exit.
+
+The lesson is cheap to state and apparently expensive to learn: a check that is defined twice is a
+check that will eventually be wrong in one of the two places, and a gate nobody has watched fail is
+not known to work.

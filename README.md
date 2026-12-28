@@ -81,7 +81,21 @@ The default seed is for local demonstration only. Keep synthetic data enabled an
 
 ## Development checks
 
-Run the main checks from the repository root:
+One command runs the whole gate -- lint, the full test suite, every evaluation, and both
+end-to-end demonstrations -- and prints a single verdict:
+
+```bash
+make verify
+```
+
+It is deliberately loud about what it did **not** check. Three parts of the suite depend on
+optional prerequisites and skip silently without them, so `make verify` names each one up front
+and repeats anything skipped under a "Not verified" heading before the final result. A green run
+over skipped coverage is the failure mode it exists to prevent: in this repository, silently
+skipped tests have already hidden real bugs. Use `make verify ARGS=--quick` for lint and tests
+only.
+
+The individual targets remain available:
 
 ```bash
 make test
@@ -102,6 +116,24 @@ make test-postgres
 Unlike `make test`, that target **fails** rather than skipping when no database is configured,
 which is deliberate: these tests covered the production backend and skipped so quietly that two of
 them went stale for several commits without anything going red.
+
+The browser checks (`make ui-smoke`) drive a real Chromium through Playwright, which is the
+`browser` extra:
+
+```bash
+pip install -e ".[browser]"
+playwright install chromium
+```
+
+On a machine or CI image that already ships a Chromium, point `CHROMIUM_PATH` at it instead of
+downloading another:
+
+```bash
+CHROMIUM_PATH=/path/to/chromium make ui-smoke
+```
+
+That dependency was previously declared in no manifest, so these checks aborted on an unhelpful
+`ModuleNotFoundError` in any fresh checkout; they now report what to install and exit 2.
 
 The CI workflows also exercise API behavior, evaluation scenarios, browser routes, responsive layouts, accessibility checks, and selected interoperability/security validations. Results belong to the exact commit and workflow that produced them; a passing CI run does not establish that a hosted deployment is working.
 
